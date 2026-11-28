@@ -1,0 +1,171 @@
+{
+  "providers": {
+    "openrouter": {
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "type": "openai"
+    },
+    "managed:kimi-code": {
+      "baseUrl": "https://api.kimi.com/coding/v1",
+      "type": "kimi",
+      "oauth": {
+        "storage": "file",
+        "key": "oauth/kimi-code"
+      }
+    }
+  },
+  "models": {
+    "openrouter/moonshotai/kimi-k3": {
+      "provider": "openrouter",
+      "model": "moonshotai/kimi-k3",
+      "maxContextSize": 1048576,
+      "maxOutputSize": 943718,
+      "capabilities": ["image_in", "video_in", "thinking", "tool_use"],
+      "displayName": "Kimi K3",
+      "supportEfforts": ["low", "high", "max"]
+    },
+    "openrouter/liquid/lfm-2.5-2.6b:free": {
+      "provider": "openrouter",
+      "model": "liquid/lfm-2.5-2.6b:free",
+      "maxContextSize": 65536,
+      "maxOutputSize": 8192,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "LFM2.5-2.6B (free)"
+    },
+    "openrouter/qwen/qwen3.7-max": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3.7-max",
+      "maxContextSize": 1000000,
+      "maxOutputSize": 131072,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Qwen3.7 Max"
+    },
+    "openrouter/qwen/qwen3-coder-plus": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3-coder-plus",
+      "maxContextSize": 1000000,
+      "maxOutputSize": 65536,
+      "capabilities": ["tool_use"],
+      "displayName": "Qwen3 Coder Plus"
+    },
+    "openrouter/qwen/qwen3-next-80b-a3b-thinking": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3-next-80b-a3b-thinking",
+      "maxContextSize": 262144,
+      "maxOutputSize": 235929,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Qwen3-Next 80B-A3B (Thinking)"
+    },
+    "openrouter/qwen/qwen3-235b-a22b-thinking-2507": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3-235b-a22b-thinking-2507",
+      "maxContextSize": 131072,
+      "maxOutputSize": 117964,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Qwen3 235B A22B Thinking 2507"
+    },
+    "openrouter/qwen/qwen3.5-9b": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3.5-9b",
+      "maxContextSize": 262144,
+      "maxOutputSize": 32768,
+      "capabilities": ["image_in", "video_in", "thinking", "tool_use"],
+      "displayName": "Qwen3.5 9B"
+    },
+    "openrouter/qwen/qwen3-next-80b-a3b-instruct": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3-next-80b-a3b-instruct",
+      "maxContextSize": 262144,
+      "maxOutputSize": 16384,
+      "capabilities": ["tool_use"],
+      "displayName": "Qwen3-Next 80B-A3B Instruct"
+    },
+    "openrouter/qwen/qwen3.8-27b:free": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3.8-27b:free",
+      "maxContextSize": 262144,
+      "maxOutputSize": 235929,
+      "capabilities": ["image_in", "video_in", "thinking", "tool_use"],
+      "displayName": "Qwen3.8 27B (free)",
+      "supportEfforts": ["low", "medium", "xhigh"]
+    },
+    "openrouter/dots-studio/dots-3-note-preview:free": {
+      "provider": "openrouter",
+      "model": "dots-studio/dots-3-note-preview:free",
+      "maxContextSize": 512000,
+      "maxOutputSize": 460800,
+      "capabilities": ["image_in", "thinking", "tool_use"],
+      "displayName": "Dots3-Note Preview (free)"
+    },
+    "openrouter/poolside/laguna-xs-2.1:free": {
+      "provider": "openrouter",
+      "model": "poolside/laguna-xs-2.1:free",
+      "maxContextSize": 262144,
+      "maxOutputSize": 32768,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Laguna XS 2.1 (free)"
+    },
+    "openrouter/poolside/laguna-s-2.1:free": {
+      "provider": "openrouter",
+      "model": "poolside/laguna-s-2.1:free",
+      "maxContextSize": 262144,
+      "maxOutputSize": 32768,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Laguna S 2.1 (free)"
+    },
+    "openrouter/qwen/qwen3-coder-flash": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3-coder-flash",
+      "maxContextSize": 1000000,
+      "maxOutputSize": 65536,
+      "capabilities": ["tool_use"],
+      "displayName": "Qwen3 Coder Flash"
+    },
+    "openrouter/qwen/qwen3-14b": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3-14b",
+      "maxContextSize": 131072,
+      "maxOutputSize": 16384,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Qwen3 14B"
+    },
+    "openrouter/qwen/qwen3.6-plus": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3.6-plus",
+      "maxContextSize": 1000000,
+      "maxOutputSize": 65536,
+      "capabilities": ["image_in", "video_in", "thinking", "tool_use"],
+      "displayName": "Qwen3.6 Plus"
+    },
+    "openrouter/qwen/qwen3.5-27b": {
+      "provider": "openrouter",
+      "model": "qwen/qwen3.5-27b",
+      "maxContextSize": 262144,
+      "maxOutputSize": 65536,
+      "capabilities": ["image_in", "video_in", "thinking", "tool_use"],
+      "displayName": "Qwen3.5 27B"
+    },
+    "kimi-code/kimi-for-coding": {
+      "provider": "managed:kimi-code",
+      "model": "kimi-for-coding",
+      "maxContextSize": 262144,
+      "maxOutputSize": 32768,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Kimi For Coding"
+    },
+    "kimi-code/kimi-for-coding-highspeed": {
+      "provider": "managed:kimi-code",
+      "model": "kimi-for-coding-highspeed",
+      "maxContextSize": 262144,
+      "maxOutputSize": 32768,
+      "capabilities": ["thinking", "tool_use"],
+      "displayName": "Kimi For Coding HighSpeed"
+    },
+    "openrouter/example-vendor/an-extremely-long-model-identifier-that-cannot-fit-in-a-button": {
+      "provider": "openrouter",
+      "model": "example-vendor/an-extremely-long-model-identifier-that-cannot-fit-in-a-button",
+      "maxContextSize": 131072,
+      "capabilities": ["tool_use"],
+      "displayName": "Long Id Example"
+    }
+  }
+}
