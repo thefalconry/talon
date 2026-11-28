@@ -16,6 +16,7 @@ etc. work identically against any backend.
 | `"opencode"`       | OpenCode      | `@opencode-ai/sdk`               | Local HTTP server (one process, SSE-streamed) |
 | `"codex"`          | Codex         | `@openai/codex-sdk`              | Per-turn subprocess (the `codex` CLI)         |
 | `"agy"`            | Antigravity   | none — the `agy` CLI direct      | Long-lived per-chat subprocess (headless NDJSON) |
+| `"kimi"`           | Kimi          | none — the `kimi` CLI direct     | Per-turn subprocess (`kimi -p`, stream-json), resumed with `-S <session>` |
 | `"openai-agents"`  | OpenAI Agents | `@openai/agents`                 | In-process (Responses API or any OpenAI-compatible endpoint) |
 
 ## Shared infrastructure
@@ -305,6 +306,44 @@ unwrapped, and puts the config back exactly as it found it.
 interactive `agy` run. No API key exists; that subscription-backed
 path is the point of the backend. `docker/agy-test/` documents why
 this makes an unattended CI harness impossible.
+
+### Kimi
+
+`src/backend/kimi/` drives Moonshot's [Kimi Code CLI](https://moonshotai.github.io/kimi-code/)
+(`@moonshot-ai/kimi-code`, `kimi` >= 2.8.0). Each turn is one
+`kimi --output-format stream-json -p <prompt>` run; the session id from the
+`session.resume_hint` event is stored and passed back with `-S` on the next
+turn. Model ids are the CLI's aliases from `kimi provider list --json`
+(`kimi-code/kimi-for-coding` after a `kimi login`); the id `default` passes no
+`-m`, so the CLI's own `default_model` is used. Per-turn usage is read from the
+session's `wire.jsonl`. There is no effort flag (effort is a no-op) and no
+per-process MCP flag, so the delivery contract is `text-only`: plain assistant
+text is the reply and Talon's MCP tools are not wired in. Like agy, its own
+shell and file tools can't be withheld, so guest-scoped turns are refused.
+
+**Install.** `npm install -g @moonshot-ai/kimi-code` (on the Talon host this
+lands in `~/.npm-global/bin/kimi`, next to `codex`). Put `kimi` on the
+daemon's `PATH`, or set `kimiBinary` in `~/.talon/config.json` (or
+`KIMI_BINARY`).
+
+**Log in (owner, once, on the Talon host).** Auth is the CLI's own device-code
+OAuth; Talon never reads or stores the token.
+
+1. `kimi login --region global` for a kimi.ai account (`kimi login` alone
+   for a kimi.com account). Open the printed URL, enter the code, approve.
+2. `talon doctor` — the Kimi section should show `Kimi auth` as ok ("signed
+   in with a Kimi account"). `Kimi not logged in` or `Kimi account not logged
+   in` means step 1 didn't land.
+3. Add `"kimi"` to `enabledBackends` in `~/.talon/config.json` and restart
+   Talon; `list_backends` (or `/status`) then shows Kimi.
+4. Switch a chat to Kimi from `/model` (backend chips), or set
+   `"backend": "kimi"`; leave the model on `default` or pick one (e.g.
+   `kimi-code/kimi-for-coding`).
+
+The login writes a `[providers."managed:kimi-code"]` entry (with an `oauth`
+reference) to `$KIMI_CODE_HOME/config.toml` (default `~/.kimi-code`). Doctor
+checks for exactly that entry and reads only section headers, never values.
+API-key providers added with `kimi provider add` also work.
 
 ## Plan-aware routing
 

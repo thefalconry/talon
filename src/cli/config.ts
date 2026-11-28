@@ -38,6 +38,7 @@ export type Config = {
     | "opencode"
     | "codex"
     | "agy"
+    | "kimi"
     | "openai-agents"
     | ClaudeAccountId;
   /** Extra Claude accounts, one backend each (docs/claude-accounts.md). */
@@ -46,6 +47,8 @@ export type Config = {
   claudeBinary?: string;
   /** Path to the Antigravity `agy` executable. */
   agyBinary?: string;
+  /** Path to the Kimi Code `kimi` executable. */
+  kimiBinary?: string;
   /** Codex-specific OpenAI API key. */
   codexApiKey?: string;
   /** OpenAI API key — used by OpenAI Agents and legacy Codex config. */
