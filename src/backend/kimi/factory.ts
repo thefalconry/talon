@@ -24,6 +24,11 @@ import { handleMessage } from "./handler/index.js";
 import { runOneShotAgent } from "./one-shot.js";
 import { evictOrphanSubprocesses } from "./process/orphans.js";
 import { getState, resetState } from "./state.js";
+import {
+  getKimiAuthFailure,
+  getKimiPlanUsage,
+  resetKimiPlanUsage,
+} from "./plan-usage.js";
 import { resetChat, warmSession, refreshTools } from "./sessions.js";
 import { killAllChildren } from "./process/child.js";
 import {
@@ -83,7 +88,11 @@ const kimiFactory: BackendFactory = {
 
     const usage: UsageTelemetry = {
       getSessionSnapshot: async (chatId) => getState().lastUsage.get(chatId),
-      getPlanUsage: async () => undefined,
+      // The CLI's own local server reads the account quota (see
+      // plan-usage.ts); undefined on any failure, so headroom falls back
+      // to the local-budget ledger.
+      getPlanUsage: () => getKimiPlanUsage(),
+      getAuthFailure: () => getKimiAuthFailure(),
     };
 
     const control: SystemControl = {
@@ -111,6 +120,7 @@ const kimiFactory: BackendFactory = {
         killAllChildren("shutdown");
         resetModelCache();
         resetState();
+        resetKimiPlanUsage();
         log("bot", "Kimi backend cleaned up");
       },
     };

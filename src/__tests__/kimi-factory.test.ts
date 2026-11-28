@@ -98,9 +98,13 @@ describe("kimi factory — composed capability slots", () => {
     await cleanup?.();
   });
 
-  it("has no plan-usage endpoint to report", async () => {
+  it("reports plan usage as unmeasured when the CLI cannot be started", async () => {
+    spawnMock.mockImplementationOnce(() => {
+      throw Object.assign(new Error("spawn kimi ENOENT"), { code: "ENOENT" });
+    });
     const { backend, cleanup } = await initBackend();
     await expect(backend.usage!.getPlanUsage!()).resolves.toBeUndefined();
+    expect(backend.usage!.getAuthFailure!()).toBeUndefined();
     await cleanup?.();
   });
 
