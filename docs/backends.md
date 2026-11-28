@@ -9,15 +9,15 @@ etc. work identically against any backend.
 
 ## Available backends
 
-| `backend` value    | Label         | SDK                              | Transport                                     |
-| ------------------ | ------------- | -------------------------------- | --------------------------------------------- |
-| `"claude"`         | Anthropic     | `@anthropic-ai/claude-agent-sdk` | Per-query subprocess (the `claude` CLI)       |
-| `"kilo"`           | Kilo          | `@kilocode/sdk`                  | Local HTTP server (one process, SSE-streamed) |
-| `"opencode"`       | OpenCode      | `@opencode-ai/sdk`               | Local HTTP server (one process, SSE-streamed) |
-| `"codex"`          | Codex         | `@openai/codex-sdk`              | Per-turn subprocess (the `codex` CLI)         |
-| `"agy"`            | Antigravity   | none — the `agy` CLI direct      | Long-lived per-chat subprocess (headless NDJSON) |
-| `"kimi"`           | Kimi          | none — the `kimi` CLI direct     | Per-turn subprocess (`kimi -p`, stream-json), resumed with `-S <session>` |
-| `"openai-agents"`  | OpenAI Agents | `@openai/agents`                 | In-process (Responses API or any OpenAI-compatible endpoint) |
+| `backend` value   | Label         | SDK                              | Transport                                                                 |
+| ----------------- | ------------- | -------------------------------- | ------------------------------------------------------------------------- |
+| `"claude"`        | Anthropic     | `@anthropic-ai/claude-agent-sdk` | Per-query subprocess (the `claude` CLI)                                   |
+| `"kilo"`          | Kilo          | `@kilocode/sdk`                  | Local HTTP server (one process, SSE-streamed)                             |
+| `"opencode"`      | OpenCode      | `@opencode-ai/sdk`               | Local HTTP server (one process, SSE-streamed)                             |
+| `"codex"`         | Codex         | `@openai/codex-sdk`              | Per-turn subprocess (the `codex` CLI)                                     |
+| `"agy"`           | Antigravity   | none — the `agy` CLI direct      | Long-lived per-chat subprocess (headless NDJSON)                          |
+| `"kimi"`          | Kimi          | none — the `kimi` CLI direct     | Per-turn subprocess (`kimi -p`, stream-json), resumed with `-S <session>` |
+| `"openai-agents"` | OpenAI Agents | `@openai/agents`                 | In-process (Responses API or any OpenAI-compatible endpoint)              |
 
 ## Shared infrastructure
 
@@ -98,10 +98,10 @@ server, so their MCP / session / provider plumbing is shared:
 - `factory.ts` — `createRemoteBackendFactory`: the registry factory
   composition shared by every member of the family.
 - `profiles/bind.ts` — `bindRemoteProfile(definition)`: server bindings
-  + catalog + model provider + chat handler + one-shot runner +
-  session snapshots, all closed over one profile's state. The result is
-  a `RemoteBackendFactoryInputs`, so `backend/builtins.ts` registers it
-  straight through `createRemoteBackendFactory`.
+  - catalog + model provider + chat handler + one-shot runner +
+    session snapshots, all closed over one profile's state. The result is
+    a `RemoteBackendFactoryInputs`, so `backend/builtins.ts` registers it
+    straight through `createRemoteBackendFactory`.
 - `profiles/kilo.ts`, `profiles/opencode.ts` — the two drivers. Each is
   a `RemoteProfileDefinition`: SDK client/server constructors, loopback
   port and its override env var, delivery contract, stored-model parser,
@@ -128,13 +128,13 @@ interface Backend {
   id: BackendId;
   label: string;
   cacheMetrics: CacheMetricsSupport;
-  chat?: ChatBackend;          // runChatTurn → AsyncIterable<AgentEvent>
+  chat?: ChatBackend; // runChatTurn → AsyncIterable<AgentEvent>
   background?: BackgroundRunner; // runOneShotAgent (heartbeat / dream / triggers)
-  models?: ModelCatalog;       // resolution core + optional picker surface
-  sessions?: SessionBackend;   // resetChat / warmSession
-  tools?: ToolRuntime;         // refreshTools (plugin hot-reload)
-  usage?: UsageTelemetry;      // getSessionSnapshot (/status enrichment)
-  control?: SystemControl;     // updateSystemPrompt
+  models?: ModelCatalog; // resolution core + optional picker surface
+  sessions?: SessionBackend; // resetChat / warmSession
+  tools?: ToolRuntime; // refreshTools (plugin hot-reload)
+  usage?: UsageTelemetry; // getSessionSnapshot (/status enrichment)
+  control?: SystemControl; // updateSystemPrompt
 }
 ```
 
@@ -154,7 +154,7 @@ SDK's HTTP/remote transport instead of spawning stdio subprocesses:
 - `/mcp/plugin/<serverName>/<chatId>` — external plugin / brave
   servers, proxied (`proxy-server.ts`) to hub-owned stdio children
   (`children.ts`) that are shared across sessions, reaped after an
-  idle TTL (`TALON_MCP_HUB_IDLE_MS`, default 10 min), and *retired*
+  idle TTL (`TALON_MCP_HUB_IDLE_MS`, default 10 min), and _retired_
   on plugin reload — in-flight tool calls drain on the old process
   while new calls spawn fresh from the reloaded registry.
 
@@ -286,7 +286,7 @@ to it. Cache reads are reported, cache writes are not — hence
 **Plan usage.** There is no account API, but the `/usage` slash command
 runs headlessly: `agy -p /usage --output-format text` prints one
 tab-separated line per quota window — model group, window, percent
-*remaining*, reset time — and exits without a model call.
+_remaining_, reset time — and exits without a model call.
 `getPlanUsage` spawns that (same binary resolution and env as the chat
 children, 20s timeout), flips remaining into used, and labels the
 windows `Gemini · 5h`, `Gemini · 7d`, `Claude/GPT · 5h`,
@@ -333,7 +333,7 @@ OAuth; Talon never reads or stores the token.
    for a kimi.com account). Open the printed URL, enter the code, approve.
 2. `talon doctor` — the Kimi section should show `Kimi auth` as ok ("signed
    in with a Kimi account"). `Kimi not logged in` or `Kimi account not logged
-   in` means step 1 didn't land.
+in` means step 1 didn't land.
 3. Add `"kimi"` to `enabledBackends` in `~/.talon/config.json` and restart
    Talon; `list_backends` (or `/status`) then shows Kimi.
 4. Switch a chat to Kimi from `/model` (backend chips), or set
@@ -345,6 +345,20 @@ reference) to `$KIMI_CODE_HOME/config.toml` (default `~/.kimi-code`). Doctor
 checks for exactly that entry and reads only section headers, never values.
 API-key providers added with `kimi provider add` also work.
 
+**Plan usage.** The quota windows the CLI's TUI `/usage` shows (5-hour, weekly
+when the plan has one, monthly; percent used and reset time) feed `/status`,
+`plan_usage`, `list_backends` and the router. Talon reads them through the
+CLI's own local server: it starts `kimi web --json --no-open --port 0`
+(loopback only, with an ephemeral in-memory server token printed on the ready
+line), calls `GET /api/v1/oauth/usage`, and stops the server. The CLI
+refreshes its OAuth token and calls Kimi itself; Talon only ever sees the
+ratios, never the account token. A read takes ~2-3 s, so it is cached for 3
+minutes and a failed read backs off for a minute; a failure reports the
+backend as unmeasured (falling back to `backendBudgets`), and a rejected login
+(401/403) counts as an auth failure, which gives Kimi zero headroom until it
+is fixed. A login with an API-key provider rather than `kimi login` has no
+managed quota, so it stays unmeasured.
+
 ## Plan-aware routing
 
 Background work — `spawn_agent` sub-agents, cron `query` jobs, the
@@ -353,7 +367,7 @@ using. On an install with more than one subscription that is a good way
 to burn one plan to its ceiling while another sits idle, so when nothing
 is pinned Talon now picks the backend with the most **headroom**.
 Headroom is `1 - (tightest rate-limit window)` where a backend reports
-its own plan (Claude, Codex, `agy`), and `1 - used/budget` against a
+its own plan (Claude, Codex, `agy`, Kimi), and `1 - used/budget` against a
 local rolling token ledger where it does not (`openai-agents`, or `agy`
 when its `/usage` read fails) — see `config.backendBudgets`. A backend with neither reports "no usage
 signal" and ranks below any measured backend it ties with. Every
@@ -392,7 +406,7 @@ backend that can show it has room.
    `Backend` composed via `composeBackend(...)`. Wire in as many of
    the capability slots as your SDK supports; `core/` falls back
    gracefully when a slot is missing. Implement `doctor(config,
-   isActive)` too — `talon doctor` composes each backend's own binary /
+isActive)` too — `talon doctor` composes each backend's own binary /
    auth / catalog checks off the registry and knows nothing about any
    backend itself, so a factory without the slot is reported as having
    nothing to check.
