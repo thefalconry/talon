@@ -91,7 +91,10 @@ function installRecord(): Record<string, unknown> {
   );
 }
 
-describe("talon skill install at a commit", () => {
+// Each case clones a real git repo, twice in the --commit case. That's
+// well under a second on Linux and macOS, but over the 15 s default on the
+// Windows runner, where git process start-up dominates.
+describe("talon skill install at a commit", { timeout: 60_000 }, () => {
   it("installs <url>#<sha> from that commit and records it", async () => {
     const { url, first } = repoWithHistory();
     await runSkillCommand(["install", `${url}#${first.slice(0, 10)}`]);
