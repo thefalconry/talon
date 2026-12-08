@@ -66,7 +66,11 @@ import {
 } from "../events.js";
 import type { AgyEffort } from "../effort.js";
 import { selectAgyRun } from "../effort.js";
-import { catalogForSelection, getDefaultModelId } from "../models.js";
+import {
+  catalogForSelection,
+  getDefaultModelId,
+  liveModelId,
+} from "../models.js";
 import {
   ensureChild,
   killChild,
@@ -109,7 +113,7 @@ async function resolveRun(
   requestedEffort: ReturnType<typeof getChatSettings>["effort"],
 ): Promise<ResolvedRun> {
   const { model, effort, dropped } = selectAgyRun(
-    requestedModel ?? getDefaultModelId(),
+    await liveModelId(requestedModel ?? getDefaultModelId()),
     requestedEffort,
     requestedEffort ? await catalogForSelection() : [],
   );

@@ -40,7 +40,7 @@ const {
   composeAgyModelSelection,
   selectAgyRun,
 } = await import("../backend/agy/effort.js");
-const { isMissingBinary, catalogForSelection } =
+const { isMissingBinary, catalogForSelection, liveModelId, liveModelIdNow } =
   await import("../backend/agy/models.js");
 
 /** Verbatim `agy models` from agy 1.4.4 (the Gemini 4 Argon release). */
@@ -442,6 +442,52 @@ describe("agy run selection", () => {
     });
     await catalogForSelection();
     expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("agy retired models", () => {
+  it("keeps an id agy still offers, without re-probing", async () => {
+    stubModelsOutput(TSV_144);
+    expect(await liveModelId("gemini-4-argon-high")).toBe(
+      "gemini-4-argon-high",
+    );
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the default when a pinned id is gone after a re-probe", async () => {
+    stubModelsOutput(TSV_144);
+    expect(await liveModelId("gemini-3.1-pro-high")).toBe(
+      "gemini-3.8-flash-high",
+    );
+    // Unlisted in the cached catalog, so agy was asked again before giving up.
+    expect(execFileMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an id that appears on the re-probe (newer than the cache)", async () => {
+    stubModelsOutput(TSV_144);
+    await catalogForSelection();
+    stubModelsOutput(
+      `${TSV_144.trimEnd()}\ngemini-5-preview\tGemini 5 Preview\n`,
+    );
+    expect(await liveModelId("gemini-5-preview")).toBe("gemini-5-preview");
+  });
+
+  it("one-shots judge against a fresh cache without probing", async () => {
+    stubModelsOutput(TSV_144);
+    await catalogForSelection();
+    expect(liveModelIdNow("gemini-3.1-pro-high")).toBe("gemini-3.8-flash-high");
+    expect(liveModelIdNow("gemini-4-argon-low")).toBe("gemini-4-argon-low");
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the configured id when there is no catalog to judge by", async () => {
+    execFileMock.mockImplementation(
+      (_c: string, _a: string[], _o: unknown, cb: (e: unknown) => void) =>
+        cb(Object.assign(new Error("spawn agy ENOENT"), { code: "ENOENT" })),
+    );
+    expect(await liveModelId("gemini-3.1-pro-high")).toBe(
+      "gemini-3.1-pro-high",
+    );
   });
 });
 
