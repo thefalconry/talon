@@ -68,8 +68,8 @@
   {
     "file": "src/core/errors.ts",
     "name": "classify",
-    "lines": 186,
-    "cx": 29
+    "lines": 177,
+    "cx": 28
   },
   {
     "file": "src/core/tools/chat/messaging.ts",
@@ -82,12 +82,6 @@
     "name": "handleAdminSubcommand",
     "lines": 156,
     "cx": 28
-  },
-  {
-    "file": "src/frontend/native/surface/settings.ts",
-    "name": "applyConfigUpdate",
-    "lines": 85,
-    "cx": 29
   },
   {
     "file": "src/frontend/telegram/commands/info.ts",
@@ -112,12 +106,6 @@
     "name": "createTerminalFrontend",
     "lines": 184,
     "cx": 15
-  },
-  {
-    "file": "src/frontend/whatsapp/connection/pairing-service.ts",
-    "name": "beginPairingAttempt",
-    "lines": 155,
-    "cx": 22
   },
   {
     "file": "src/native/warden.ts",

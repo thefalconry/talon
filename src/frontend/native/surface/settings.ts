@@ -22,6 +22,7 @@ import {
   stopPulseTimer,
 } from "../../../core/background/pulse/pulse.js";
 import {
+  setHeartbeatModel,
   startHeartbeatTimer,
   stopHeartbeatTimer,
 } from "../../../core/background/heartbeat/index.js";
@@ -36,6 +37,7 @@ export const EDITABLE = [
   "pulseIntervalMs",
   "heartbeat",
   "heartbeatIntervalMinutes",
+  "heartbeatModel",
   "dream",
 ] as const;
 
@@ -50,6 +52,10 @@ export type ConfigSnapshot = {
   pulseIntervalMs: number;
   heartbeat: boolean;
   heartbeatIntervalMinutes: number;
+  /** The heartbeat's own model; empty when it follows `model`. */
+  heartbeatModel: string;
+  /** The backend the heartbeat runs on, whose catalog `heartbeatModel` names. */
+  heartbeatBackend: string;
   dream: boolean;
   editable: string[];
   health: {
@@ -76,6 +82,8 @@ export function configSnapshot(config: TalonConfig): ConfigSnapshot {
     pulseIntervalMs: config.pulseIntervalMs,
     heartbeat: config.heartbeat,
     heartbeatIntervalMinutes: config.heartbeatIntervalMinutes,
+    heartbeatModel: config.heartbeatModel ?? "",
+    heartbeatBackend: config.heartbeatBackend ?? config.backend,
     dream: config.dream,
     editable: [...EDITABLE],
     health: {
@@ -86,6 +94,41 @@ export function configSnapshot(config: TalonConfig): ConfigSnapshot {
       memoryMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
     },
   };
+}
+
+/** The free-text settings; returns whether `key` was one of them. */
+function applyTextField(
+  config: TalonConfig,
+  key: string,
+  value: unknown,
+  persist: Record<string, unknown>,
+): boolean {
+  if (
+    key !== "model" &&
+    key !== "botDisplayName" &&
+    key !== "timezone" &&
+    key !== "heartbeatModel"
+  ) {
+    return false;
+  }
+  if (typeof value !== "string") return true;
+  const text = value.trim();
+  switch (key) {
+    case "model":
+    case "botDisplayName":
+      if (text) config[key] = persist[key] = text;
+      break;
+    case "timezone":
+      config.timezone = persist.timezone = text || undefined;
+      setTimezone(config.timezone);
+      break;
+    case "heartbeatModel":
+      // An empty string unpins it, so the heartbeat follows `model` again.
+      config.heartbeatModel = persist.heartbeatModel = text || undefined;
+      setHeartbeatModel(config.heartbeatModel);
+      break;
+  }
+  return true;
 }
 
 /**
@@ -103,27 +146,9 @@ export function applyConfigUpdate(
   let heartbeatChanged = false;
 
   for (const [key, value] of Object.entries(update)) {
-    if (!allowed.has(key)) continue;
+    if (!allowed.has(key) || applyTextField(config, key, value, persist))
+      continue;
     switch (key) {
-      case "model":
-        if (typeof value === "string" && value.trim()) {
-          config.model = value.trim();
-          persist.model = config.model;
-        }
-        break;
-      case "botDisplayName":
-        if (typeof value === "string" && value.trim()) {
-          config.botDisplayName = value.trim();
-          persist.botDisplayName = config.botDisplayName;
-        }
-        break;
-      case "timezone":
-        if (typeof value === "string") {
-          config.timezone = value.trim() || undefined;
-          setTimezone(config.timezone);
-          persist.timezone = config.timezone;
-        }
-        break;
       case "pulse":
         if (typeof value === "boolean") {
           config.pulse = value;
