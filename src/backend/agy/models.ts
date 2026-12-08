@@ -55,6 +55,7 @@ let inFlight: Promise<AgyModelInfo[]> | null = null;
 
 /** Drop the cached catalog — test isolation and the cleanup hook. */
 export function resetModelCache(): void {
+  reportedStale.clear();
   catalog = [];
   fetchedAt = null;
   inFlight = null;
@@ -247,6 +248,62 @@ export async function resolveModel(
     return { kind: "exact", model: matches[0], storedValue: matches[0].id };
   }
   return { kind: "ambiguous", matches };
+}
+
+/** Retired ids already reported, so a pinned one warns once, not per run. */
+const reportedStale = new Set<string>();
+
+/**
+ * A model id agy will accept, for a spawn. Headless agy exits on an
+ * unknown `--model`, so an id agy has retired (still pinned in config or a
+ * chat's settings) would fail every run, heartbeat and dream included.
+ *
+ * An id the cached catalog lists is used as-is. One it doesn't list may
+ * simply be newer than the last probe, so the catalog is re-probed first;
+ * only if agy still doesn't offer it does the run fall back to the
+ * default model (or the first listed one), with a single warning. An
+ * empty catalog (probe failed, no binary) keeps the configured id rather
+ * than guessing.
+ */
+export async function liveModelId(id: string): Promise<string> {
+  let models = await effectiveModels();
+  if (models.length === 0 || models.some((m) => m.id === id)) return id;
+  models = await refreshModels(true);
+  return fallbackFor(id, models);
+}
+
+/**
+ * [liveModelId] for a spawn that must not wait on a probe (the one-shot
+ * runner): judged against the cached catalog only. A cache older than
+ * the TTL isn't trusted to call an id retired — the id runs as-is and a
+ * refresh is kicked off for next time.
+ */
+export function liveModelIdNow(id: string): string {
+  if (catalog.length === 0 || catalog.some((m) => m.id === id)) return id;
+  const fresh = fetchedAt !== null && Date.now() - fetchedAt < CATALOG_TTL_MS;
+  if (!fresh) {
+    void refreshModels(true);
+    return id;
+  }
+  return fallbackFor(id, catalog);
+}
+
+/** The id itself if listed (or nothing to judge by), else the fallback. */
+function fallbackFor(id: string, models: readonly AgyModelInfo[]): string {
+  if (models.length === 0 || models.some((m) => m.id === id)) return id;
+  const fallback =
+    models.find((m) => m.id === AGY_DEFAULT_MODEL) ??
+    models.find((m) => m.selectable !== false) ??
+    models[0];
+  if (!reportedStale.has(id)) {
+    reportedStale.add(id);
+    logWarn(
+      "agent",
+      `agy no longer offers "${id}"; running "${fallback.id}" instead. ` +
+        `Pick a current model with /model or update the config.`,
+    );
+  }
+  return fallback.id;
 }
 
 /** Default model id. */

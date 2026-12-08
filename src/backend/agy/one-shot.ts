@@ -22,7 +22,11 @@ import { AGY_SYSTEM_PROMPT_SUFFIX } from "./constants.js";
 import { agyBinary, getState } from "./state.js";
 import { agyScopeSlug } from "./mcp/config.js";
 import { registerMcpForChat, unregisterMcpScope } from "./mcp/register.js";
-import { getCachedModels, getDefaultModelId } from "./models.js";
+import {
+  getCachedModels,
+  getDefaultModelId,
+  liveModelIdNow,
+} from "./models.js";
 import { selectAgyRun } from "./effort.js";
 import { isAgyAuthFailure, agyAuthError } from "./auth.js";
 import {
@@ -234,7 +238,7 @@ export async function runOneShotAgent(
     effort,
     dropped,
   } = selectAgyRun(
-    model || getDefaultModelId(),
+    liveModelIdNow(model || getDefaultModelId()),
     reasoningEffort,
     getCachedModels(),
   );

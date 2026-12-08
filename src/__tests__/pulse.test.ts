@@ -99,3 +99,30 @@ describe("pulse timer — a pulse turn outlasting the interval", () => {
     expect(mocks.execute).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("pulse — a registration without a numeric chat id", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.execute.mockReset();
+  });
+
+  afterEach(() => {
+    stopPulseTimer();
+    disablePulse("pulse-reg-1");
+    vi.useRealTimers();
+  });
+
+  it("warns once and stops trying, instead of an error every tick", async () => {
+    const { logError, logWarn } = await import("../util/log.js");
+    vi.mocked(logError).mockClear();
+    vi.mocked(logWarn).mockClear();
+    enablePulse("pulse-reg-1");
+    startPulseTimer(INTERVAL_MS);
+
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS * 3);
+
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
+    expect(logWarn).toHaveBeenCalledTimes(1);
+  });
+});

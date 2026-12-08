@@ -19,7 +19,7 @@ import {
   getRecentHistory,
   getLatestMessageId,
 } from "../../../storage/history.js";
-import { log, logError } from "../../../util/log.js";
+import { log, logError, logWarn } from "../../../util/log.js";
 import { formatSmartTimestamp } from "../../../util/time.js";
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -35,8 +35,27 @@ let activeIntervalMs = DEFAULT_INTERVAL_MS;
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
+/**
+ * Pulse dispatches with a numeric chat id. A stored registration that has
+ * none (a test fixture that leaked into a real store, or a frontend whose
+ * ids are not numeric) can never run, so it is dropped with one warning
+ * instead of logging an error on every tick for the life of the process.
+ */
+function pulseableChatId(chatId: string): number | null {
+  const numeric = parseInt(chatId, 10);
+  if (!isNaN(numeric)) return numeric;
+  logWarn(
+    "pulse",
+    `Ignoring pulse registration for "${chatId}": not a numeric chat id. ` +
+      `Turn pulse off for it to silence this.`,
+  );
+  registeredChats.delete(chatId);
+  return null;
+}
+
 export function initPulse(): void {
   for (const chatId of getRegisteredPulseChats()) {
+    if (pulseableChatId(chatId) === null) continue;
     registeredChats.add(chatId);
     // Restore persisted last-check message ID to avoid reprocessing on restart
     const settings = getChatSettings(chatId);
@@ -132,11 +151,8 @@ async function pulseChat(chatId: string): Promise<void> {
   // the interval. Until it settles the checkpoint hasn't moved, and the next
   // tick would dispatch the same unread messages a second time.
   if (inFlight.has(chatId)) return;
-  const numericChatId = parseInt(chatId, 10);
-  if (isNaN(numericChatId)) {
-    logError("pulse", `Invalid chatId: ${chatId}`);
-    return;
-  }
+  const numericChatId = pulseableChatId(chatId);
+  if (numericChatId === null) return;
 
   // Any new messages since last check?
   const latestMsgId = getLatestMessageId(chatId);
