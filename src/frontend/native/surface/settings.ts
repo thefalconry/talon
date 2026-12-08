@@ -22,6 +22,7 @@ import {
   stopPulseTimer,
 } from "../../../core/background/pulse/pulse.js";
 import {
+  setHeartbeatModel,
   startHeartbeatTimer,
   stopHeartbeatTimer,
 } from "../../../core/background/heartbeat/index.js";
@@ -36,6 +37,7 @@ export const EDITABLE = [
   "pulseIntervalMs",
   "heartbeat",
   "heartbeatIntervalMinutes",
+  "heartbeatModel",
   "dream",
 ] as const;
 
@@ -50,6 +52,10 @@ export type ConfigSnapshot = {
   pulseIntervalMs: number;
   heartbeat: boolean;
   heartbeatIntervalMinutes: number;
+  /** The heartbeat's own model; empty when it follows `model`. */
+  heartbeatModel: string;
+  /** The backend the heartbeat runs on, whose catalog `heartbeatModel` names. */
+  heartbeatBackend: string;
   dream: boolean;
   editable: string[];
   health: {
@@ -76,6 +82,8 @@ export function configSnapshot(config: TalonConfig): ConfigSnapshot {
     pulseIntervalMs: config.pulseIntervalMs,
     heartbeat: config.heartbeat,
     heartbeatIntervalMinutes: config.heartbeatIntervalMinutes,
+    heartbeatModel: config.heartbeatModel ?? "",
+    heartbeatBackend: config.heartbeatBackend ?? config.backend,
     dream: config.dream,
     editable: [...EDITABLE],
     health: {
@@ -150,6 +158,14 @@ export function applyConfigUpdate(
           config.heartbeatIntervalMinutes = Math.round(value);
           persist.heartbeatIntervalMinutes = config.heartbeatIntervalMinutes;
           heartbeatChanged = true;
+        }
+        break;
+      case "heartbeatModel":
+        // An empty string unpins it, so the heartbeat follows `model` again.
+        if (typeof value === "string") {
+          config.heartbeatModel = value.trim() || undefined;
+          setHeartbeatModel(config.heartbeatModel);
+          persist.heartbeatModel = config.heartbeatModel;
         }
         break;
       case "dream":

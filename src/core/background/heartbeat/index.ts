@@ -13,6 +13,7 @@
 
 export {
   initHeartbeat,
+  setHeartbeatModel,
   startHeartbeatTimer,
   stopHeartbeatTimer,
   awaitCurrentRun,
