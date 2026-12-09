@@ -56,7 +56,7 @@ import {
   computerCommandParams,
   formatComputerResult,
 } from "./computer.js";
-import { MeshRegistry } from "./registry.js";
+import { MeshRegistry, normalizeTags } from "./registry.js";
 import {
   auditErrorText,
   auditIssuer,
@@ -90,13 +90,13 @@ export type MeshTransport = {
   command(command: DeviceCommand): boolean | void;
 };
 
-/** Outcome of pinging one device (see {@link MeshService.pingAll}). */
 const WAIT_FOR_DEVICE_DEFAULT_SEC = 60;
 const WAIT_FOR_DEVICE_MAX_SEC = 300;
 const WATCH_DEVICE_DEFAULT_SEC = 6 * 60 * 60;
 const WATCH_DEVICE_MAX_SEC = 24 * 60 * 60;
 const WATCH_DEVICE_MAX_ACTIVE = 32;
 
+/** Outcome of pinging one device (see {@link MeshService.pingAll}). */
 export type MeshPingResult = {
   device: DeviceInfo;
   /** True when the device answered the probe (offline devices are false). */
@@ -856,6 +856,37 @@ export class MeshService {
   }
 
   /**
+   * `set_device_tags`: replace a device's operator-assigned tags (an empty
+   * list clears them). Requires an explicit target, like remove_device.
+   */
+  async setDeviceTags(query: unknown, tags: unknown): Promise<MeshToolResult> {
+    await this.load();
+    if (typeof query !== "string" || !query.trim()) {
+      return {
+        ok: false,
+        text: "set_device_tags needs an explicit device id or name. See list_devices.",
+      };
+    }
+    const normalized = normalizeTags(tags);
+    if (!normalized) {
+      return {
+        ok: false,
+        text: "tags must be a list of up to 16 labels of at most 32 characters: letters, digits, '-' or '_', starting with a letter or digit.",
+      };
+    }
+    const resolved = this.resolveDevice(query);
+    if ("error" in resolved) return { ok: false, text: resolved.error };
+    const updated = await this.registry.setTags(resolved.target.id, normalized);
+    if (!updated) return { ok: false, text: this.noSuchDevice(query).text };
+    return {
+      ok: true,
+      text: normalized.length
+        ? `${updated.name} [id: ${updated.id}] tags: ${normalized.join(", ")}. Address with "tag:<name>".`
+        : `Cleared the tags on ${updated.name} [id: ${updated.id}].`,
+    };
+  }
+
+  /**
    * `remove_device`: drop a stale device from the mesh registry (with its
    * location + history). Destructive, so it requires an explicit target —
    * no "default to the most recent device" like the read tools.
@@ -952,6 +983,7 @@ export class MeshService {
     cwd?: unknown,
     timeoutSec?: unknown,
     wakeChatKey?: unknown,
+    onTimeout?: unknown,
   ): Promise<MeshToolResult> {
     const command = typeof cmd === "string" ? cmd : "";
     if (!command.trim()) {
@@ -959,8 +991,11 @@ export class MeshService {
     }
     const budgetMs = clampExecTimeout(timeoutSec);
     // Only a device that can answer exec_job may be asked to detach; anything
-    // else keeps the old kill-at-budget behaviour.
-    const canDetach = await this.canDetachExec(query);
+    // else keeps the old kill-at-budget behaviour. A run with no chat to wake
+    // kills too, unless the caller asked for on_timeout:"detach".
+    const canDetach =
+      this.execJobs.shouldDetach(onTimeout, wakeChatKey) &&
+      (await this.canDetachExec(query));
     const dispatched = await this.dispatchCommand(
       query,
       "exec",
@@ -1432,6 +1467,15 @@ export class MeshService {
         return undefined;
       };
 
+      if (q.startsWith("tag:")) {
+        const tag = q.slice(4).trim();
+        return (
+          pick(devices.filter((d) => d.tags?.includes(tag))) ?? {
+            error: `No device has the tag "${tag}". See list_devices.`,
+          }
+        );
+      }
+
       const exactMatch = pick(devices.filter((d) => fold(d.name) === folded));
       if (exactMatch) return exactMatch;
 
@@ -1480,6 +1524,7 @@ export class MeshService {
       `${device.name} [id: ${device.id}] (${device.platform}${device.arch ? `/${device.arch}` : ""})`,
       device.online ? "online" : "offline",
       `last seen ${age(Date.now() - device.lastSeen)}`,
+      ...(device.tags?.length ? [`tags: ${device.tags.join(", ")}`] : []),
     ];
     if (typeof device.battery === "number") {
       parts.push(`${device.battery}%${device.charging ? " charging" : ""}`);
@@ -1665,7 +1710,7 @@ function clampExecTimeout(value: unknown): number {
   );
 }
 
-/** Render an exec result: exit code headline + stdout/stderr blocks. */
+/** Render a command that outlived its budget and became a device job. */
 function formatDetachedExec(
   deviceName: string,
   jobId: string,
@@ -1687,6 +1732,7 @@ function formatDetachedExec(
   return parts.join("\n");
 }
 
+/** Render an exec result: exit code headline + stdout/stderr blocks. */
 function formatExecResult(
   device: DeviceInfo,
   result: DeviceCommandResult,

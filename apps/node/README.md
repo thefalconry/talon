@@ -142,7 +142,11 @@ with `disableExec`, because a shell can reach any file.
 ### Command audit
 
 Every mesh command the node runs is logged to `audit.jsonl` next to
-`config.json` (0600, the newest 500–999 entries). One JSON line per command:
+`config.json` (0600, the newest 500–999 entries). The one exception is the
+daemon's `exec_job` status poll of a detached job, which repeats for as long as
+the job runs and would otherwise push real commands out of the ring; the `exec`
+that started the job and any `exec_job` kill are logged. One JSON line per
+command:
 
 ```json
 {
@@ -182,7 +186,7 @@ apps pair with). No daemon-side changes are required for headless nodes.
 | OS      | Mechanism                                              | Notes                                                     |
 | ------- | ------------------------------------------------------ | --------------------------------------------------------- |
 | Linux   | systemd unit (system as root, else user)               | user units need `loginctl enable-linger` for boot         |
-| macOS   | LaunchAgent (`com.talon.node`)                         | per-user, `KeepAlive` restarts on crash                   |
+| macOS   | LaunchAgent (`com.talon.node`), or LaunchDaemon under sudo | agent starts at login, daemon at boot; `KeepAlive` restarts on crash |
 | Windows | Scheduled task (`TalonNode`, ONSTART, installing user) | runs as you, unelevated, no stored password (`/RU … /NP`) |
 
 The node always runs as the account that installed it, and it never runs as
@@ -196,6 +200,19 @@ A root install on Linux (system unit) refuses to register if the binary, the
 config, or any directory above them is owned by another user or is
 world-writable. For example, `TALON_NODE_DIR` pointed at a user-writable
 directory is refused.
+
+On macOS, `talon-node install` starts the node at login. To start it at boot,
+before anyone logs in, run this from the account that owns the node:
+
+```sh
+sudo talon-node install --config ~/.talon-node/config.json
+```
+
+Pass `--config` explicitly, since sudo can change the default path. This
+replaces that account's LaunchAgent with a LaunchDaemon, which still runs as
+that account, never as root. The install is refused if the binary or config can
+be replaced by another user. Until someone logs in, the `computer` capability
+has no screen to use. Remove it with `sudo talon-node uninstall`.
 
 ## Building all targets
 
@@ -256,7 +273,10 @@ Jobs are held in memory: stopping the node kills them, and a job's result stays
 readable for an hour after it ends. At most 16 run at once (past that, a timeout
 kills as usual) and each stops after 24 hours. Output keeps the same head and
 tail cap as `exec`. A `disableExec` policy covers `exec_job` too. A self-update
-re-exec does not stop running jobs, and the new process cannot see them.
+stops every running job before it restarts into the new binary (waiting at most
+5 seconds for them): the new process could not see them, report them, kill them
+or enforce their lifetime limit. A job killed at its 24-hour limit reports
+`timedOut: true` and ends its stderr with `[killed: timeout]`.
 
 ## Capabilities vs. the companion app
 

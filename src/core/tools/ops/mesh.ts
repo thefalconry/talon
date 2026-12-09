@@ -12,7 +12,7 @@ const deviceParam = z
   .string()
   .optional()
   .describe(
-    "Device id, exact name, or unique name fragment (case/separator-insensitive; see list_devices). A fragment matching several devices errors unless exactly one is online — prefer the id when duplicates exist. Defaults to the most recently seen mobile mesh device.",
+    "Device id, exact name, unique name fragment (case/separator-insensitive; see list_devices), or tag:<name>. A fragment or tag matching several devices errors unless exactly one is online — prefer the id when duplicates exist. Defaults to the most recently seen mobile mesh device.",
   );
 
 export const meshTools: ToolDefinition[] = [
@@ -72,6 +72,19 @@ export const meshTools: ToolDefinition[] = [
         ),
     },
     execute: (params, bridge) => bridge("remove_device", params),
+    tag: "mesh",
+  },
+  {
+    name: "set_device_tags",
+    description:
+      'Replace a device\'s operator-assigned tags (e.g. "gpu", "build"); an empty list clears them. Any device parameter then accepts "tag:<name>". Several devices with one tag error unless exactly one is online. Devices cannot set their own tags.',
+    schema: {
+      device: z
+        .string()
+        .describe("Device id or name to tag (see list_devices)."),
+      tags: z.array(z.string()).describe("The complete new tag list."),
+    },
+    execute: (params, bridge) => bridge("set_device_tags", params),
     tag: "mesh",
   },
   {
@@ -138,6 +151,12 @@ export const meshTools: ToolDefinition[] = [
         .optional()
         .describe(
           "Seconds to wait for a result (default 60, max 300). A device that supports jobs keeps the command running past this as a background job; others kill it.",
+        ),
+      on_timeout: z
+        .enum(["detach", "kill"])
+        .optional()
+        .describe(
+          "What happens to the command at timeout_sec on a device that supports jobs. detach keeps it running as a background job; kill ends it and returns the partial output. Default: detach when this run has a chat to wake, kill otherwise (cron, heartbeat, sub-agents).",
         ),
     },
     execute: (params, bridge) => bridge("device_exec", params),
@@ -276,14 +295,16 @@ export const meshTools: ToolDefinition[] = [
   {
     name: "device_pull_file",
     description:
-      "Copy a file FROM a Talon companion device to the daemon host (workspace). Streams disk-to-disk in a single HTTP request at full throughput (no size cap; chunked fallback for old app builds). Lands in workspace/mesh-pull/ unless a local path is given.",
+      "Copy a file FROM a Talon companion device to the daemon host. Streams disk-to-disk in a single HTTP request at full throughput (no size cap; chunked fallback for old app builds). Lands in workspace/mesh-pull/ unless a local path is given.",
     schema: {
       device: deviceParam,
       remote_path: z.string().describe("Absolute source path on the device."),
       local_path: z
         .string()
         .optional()
-        .describe("Destination under the workspace (optional)."),
+        .describe(
+          "Destination on the daemon host: absolute, or relative to the workspace (optional).",
+        ),
     },
     execute: (params, bridge) => bridge("device_pull_file", params),
     tag: "mesh",
@@ -291,10 +312,14 @@ export const meshTools: ToolDefinition[] = [
   {
     name: "device_push_file",
     description:
-      "Copy a file FROM the daemon host (workspace) TO a Talon companion device. Streams disk-to-disk in a single HTTP request at full throughput (no size cap; chunked fallback for old app builds).",
+      "Copy a file FROM the daemon host TO a Talon companion device. Streams disk-to-disk in a single HTTP request at full throughput (no size cap; chunked fallback for old app builds).",
     schema: {
       device: deviceParam,
-      local_path: z.string().describe("Source path under the workspace."),
+      local_path: z
+        .string()
+        .describe(
+          "Source path on the daemon host: absolute, or relative to the workspace.",
+        ),
       remote_path: z
         .string()
         .describe("Absolute destination path on the device."),

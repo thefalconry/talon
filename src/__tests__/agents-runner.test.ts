@@ -102,6 +102,7 @@ const getBackendHeadroom = vi.hoisted(() =>
 );
 vi.mock("../core/engine/backend-router/index.js", () => ({
   chooseBackend,
+  openBreaker: () => undefined,
   getBackendHeadroom,
   recordBackendRunUsage: vi.fn(),
   recordBackendRunFailure: vi.fn(),
@@ -566,6 +567,59 @@ describe("spawnAgent settlement", () => {
     expect(record?.usage?.inputTokens).toBe(10);
   });
 
+  it("ends a run that keeps going after it reported, and settles it done", async () => {
+    initAgents({ execute, caps: { reportGraceMs: 20 } });
+    await withBackend(
+      (params) =>
+        new Promise((_, reject) => {
+          const id = params.contextLabel.slice("agent:".length);
+          params.abortController.signal.addEventListener("abort", () =>
+            reject(new Error("aborted by signal")),
+          );
+          agentRegistry.report(id, { summary: "found it" });
+        }),
+    );
+    const outcome = await spawn();
+    if (!outcome.ok) return;
+    const record = await settled(outcome.agentId);
+    expect(record?.state).toBe("done");
+    expect(record?.result).toEqual({ summary: "found it" });
+    expect(record?.error).toBeUndefined();
+  });
+
+  it("does not end a run that has not reported", async () => {
+    initAgents({ execute, caps: { reportGraceMs: 1 } });
+    let aborted = false;
+    await withBackend(async (params) => {
+      await new Promise((r) => setTimeout(r, 30));
+      aborted = params.abortController.signal.aborted;
+      params.onAssistantText?.("answer");
+    });
+    const outcome = await spawn();
+    if (!outcome.ok) return;
+    await settled(outcome.agentId);
+    expect(aborted).toBe(false);
+  });
+
+  it("still settles killed when a kill lands during the wind-down", async () => {
+    initAgents({ execute, caps: { reportGraceMs: 10_000 } });
+    await withBackend(
+      (params) =>
+        new Promise((_, reject) => {
+          const id = params.contextLabel.slice("agent:".length);
+          params.abortController.signal.addEventListener("abort", () =>
+            reject(new Error("aborted by signal")),
+          );
+          agentRegistry.report(id, { summary: "found it" });
+          agentRegistry.requestKill(id);
+        }),
+    );
+    const outcome = await spawn();
+    if (!outcome.ok) return;
+    const record = await settled(outcome.agentId);
+    expect(record?.state).toBe("killed");
+  });
+
   it("falls back to the last assistant text when nothing was reported", async () => {
     await withBackend(async (params) => {
       params.onAssistantText?.("first pass");
@@ -585,7 +639,7 @@ describe("spawnAgent settlement", () => {
     const record = await settled(outcome.agentId);
     expect(record?.state).toBe("failed");
     expect(record?.result).toBeNull();
-    expect(record?.error).toContain("without calling report_result");
+    expect(record?.error).toContain("empty run");
   });
 
   it("settles failed when the run throws", async () => {
@@ -643,6 +697,32 @@ describe("spawnAgent settlement", () => {
       state: "killed",
       label: "probe",
     });
+  });
+
+  it("settles killed when the backend swallows the kill and returns", async () => {
+    // The agy and codex one-shots log the abort and return normally.
+    let running = false;
+    await withBackend(
+      (params) =>
+        new Promise<void>((resolve) => {
+          running = true;
+          params.onAssistantText?.("partial answer");
+          if (params.abortController.signal.aborted) resolve();
+          params.abortController.signal.addEventListener("abort", () =>
+            resolve(),
+          );
+        }),
+    );
+    const outcome = await spawn();
+    if (!outcome.ok) return;
+    // Kill inside the backend call, not during startup, which settles apart.
+    await vi.waitFor(() => expect(running).toBe(true));
+    expect(killAgent(outcome.agentId)).toBe(true);
+    const record = await settled(outcome.agentId);
+    expect(record?.state).toBe("killed");
+
+    const task = taskTable.list().find((entry) => entry.id === record?.taskId);
+    expect(task).toMatchObject({ state: "killed" });
   });
 
   it("kills a settled agent's still-running children", async () => {

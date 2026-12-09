@@ -133,6 +133,28 @@ describe("listModels", () => {
     expect(active).toBe("kilo/fast");
   });
 
+  it("lists the heartbeat backend's catalog for the heartbeat role", async () => {
+    vi.mocked(getPooledBackend).mockReturnValue(
+      catalogOf(CLAUDE_MODELS) as never,
+    );
+    const config = harness.runtime.config;
+    await expect(
+      listModels(harness.runtime, undefined, "heartbeat"),
+    ).resolves.toMatchObject({ active: "" });
+    expect(getPooledBackend).toHaveBeenLastCalledWith(config.backend);
+
+    config.heartbeatBackend = "kilo";
+    config.heartbeatModel = "kilo/fast";
+    const { active, models } = await listModels(
+      harness.runtime,
+      undefined,
+      "heartbeat",
+    );
+    expect(getPooledBackend).toHaveBeenLastCalledWith("kilo");
+    expect(active).toBe("kilo/fast");
+    expect(models.map((m) => m.id)).toEqual(["sonnet", "plain"]);
+  });
+
   it("keeps the global defaults when the pool is not ready for that chat", async () => {
     const entry = harness.runtime.chats.create();
     vi.mocked(getBackendIdForChat).mockImplementation(() => {

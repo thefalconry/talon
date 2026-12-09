@@ -190,7 +190,9 @@ const ROUTES: readonly GatewayRoute[] = [
       } catch (err) {
         sendJson(res, 200, {
           ok: false,
-          error: `Plugin reload failed: ${err instanceof Error ? err.message : err}`,
+          // The message only: a non-Error throw (or a stack) never reaches
+          // the client. CodeQL: js/stack-trace-exposure.
+          error: `Plugin reload failed: ${err instanceof Error ? err.message : "unknown error"}`,
         });
       }
     },

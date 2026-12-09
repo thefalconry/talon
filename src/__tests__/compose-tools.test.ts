@@ -88,6 +88,7 @@ const ALL_TOOLS_ORDER = [
   "get_device_history",
   "ring_device",
   "remove_device",
+  "set_device_tags",
   "get_device_status",
   "wait_for_device",
   "watch_device",
@@ -137,6 +138,10 @@ const ALL_TOOLS_ORDER = [
   "run_preflight",
   // Secret drop (feat/secret-drop) — appended at the end.
   "request_secret",
+  // Blackboard and leases (feat/agents-blackboard) — appended at the end.
+  "board_post",
+  "board_read",
+  "lease",
 ];
 
 describe("ALL_TOOLS registry", () => {
