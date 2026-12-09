@@ -84,10 +84,26 @@ const servers = (chatId = "-1009876543210") =>
   });
 
 describe("agy mcp-config — naming", () => {
-  it("slugs a chat id into one safe token", () => {
-    expect(agyScopeSlug("-1009876543210")).toBe("1009876543210");
-    expect(agyScopeSlug("wa_dm_353871234567")).toBe("wa-dm-353871234567");
-    expect(agyScopeSlug("!!!")).toBe("chat");
+  it("slugs a chat id into one short, safe token", () => {
+    expect(agyScopeSlug("-1009876543210")).toBe("a93db8");
+    expect(agyScopeSlug("-1009876543210")).toBe(agyScopeSlug("-1009876543210"));
+    expect(agyScopeSlug("wa_dm_353871234567")).toMatch(/^[0-9a-f]{6}$/);
+    expect(agyScopeSlug("!!!")).toMatch(/^[0-9a-f]{6}$/);
+  });
+
+  it("keeps every Talon tool name within Gemini's 64-character limit", () => {
+    // agy names a tool mcp_<config key>_<tool>; Gemini drops names over 64.
+    const key = agyServerKey(
+      `o${agyScopeSlug("agent-agt-abfcc8b9")}`,
+      "playwright-tools",
+    );
+    expect(`mcp_${key}_update_balance_allowance`.length).toBeLessThanOrEqual(
+      64,
+    );
+    expect(
+      `mcp_${agyServerKey(agyScopeSlug("-1009876543210"), "native-tools")}_report_result`
+        .length,
+    ).toBeLessThanOrEqual(64);
   });
 
   it("only claims keys under the Talon prefix", () => {
@@ -103,18 +119,18 @@ describe("agy mcp-config — building", () => {
 
   it("builds the same membership codex builds, as http entries", () => {
     expect(servers()).toEqual({
-      "__talon__1009876543210__telegram-tools": {
+      "__talon__a93db8__telegram-tools": {
         disabled: false,
         headers: AUTH,
         serverUrl: "http://127.0.0.1:19876/mcp/talon/telegram/-1009876543210",
       },
-      "__talon__1009876543210__brave-search": {
+      "__talon__a93db8__brave-search": {
         disabled: false,
         headers: AUTH,
         serverUrl:
           "http://127.0.0.1:19876/mcp/plugin/brave-search/-1009876543210",
       },
-      "__talon__1009876543210__extras-tools": {
+      "__talon__a93db8__extras-tools": {
         disabled: false,
         headers: AUTH,
         serverUrl:
@@ -129,7 +145,7 @@ describe("agy mcp-config — building", () => {
       bridgeUrl: "http://127.0.0.1:19876",
       frontends: ["telegram"],
     });
-    expect(Object.keys(built)).not.toContain("__talon__100__brave-search");
+    expect(Object.keys(built)).not.toContain("__talon__b96b30__brave-search");
   });
 
   it("honours an explicit scope so a one-shot can't collide with a chat", () => {
@@ -149,11 +165,7 @@ describe("agy mcp-config — building", () => {
 describe("agy mcp-config — writing", () => {
   it("adds Talon entries and preserves every foreign entry byte-for-byte", () => {
     const before = readJson();
-    const { added, removed } = writeAgyMcpServers(
-      "1009876543210",
-      servers(),
-      opts(),
-    );
+    const { added, removed } = writeAgyMcpServers("a93db8", servers(), opts());
     expect(added).toHaveLength(3);
     expect(removed).toEqual([]);
 
@@ -167,7 +179,7 @@ describe("agy mcp-config — writing", () => {
   });
 
   it("writes through a temp file and leaves no .tmp behind", () => {
-    writeAgyMcpServers("1009876543210", servers(), opts());
+    writeAgyMcpServers("a93db8", servers(), opts());
     const leftovers = readdirSync(join(dir, "config")).filter((f) =>
       f.includes(".tmp"),
     );
@@ -185,14 +197,14 @@ describe("agy mcp-config — writing", () => {
   });
 
   it("drops entries of its own scope that are no longer wanted", () => {
-    writeAgyMcpServers("1009876543210", servers(), opts());
+    writeAgyMcpServers("a93db8", servers(), opts());
     const trimmed = Object.fromEntries(
       Object.entries(servers()).filter(([k]) => !k.endsWith("extras-tools")),
     );
-    const { removed } = writeAgyMcpServers("1009876543210", trimmed, opts());
-    expect(removed).toEqual(["__talon__1009876543210__extras-tools"]);
+    const { removed } = writeAgyMcpServers("a93db8", trimmed, opts());
+    expect(removed).toEqual(["__talon__a93db8__extras-tools"]);
     expect(Object.keys(readAgyMcpServers(configPath))).not.toContain(
-      "__talon__1009876543210__extras-tools",
+      "__talon__a93db8__extras-tools",
     );
   });
 
@@ -227,12 +239,12 @@ describe("agy mcp-config — removal and snapshots", () => {
   const snapshotFor = (key: string) => join(snapshotDir, key);
 
   it("removes a scope's entries and their schema snapshot dirs", () => {
-    writeAgyMcpServers("1009876543210", servers(), opts());
+    writeAgyMcpServers("a93db8", servers(), opts());
     for (const key of Object.keys(servers())) {
       mkdirSync(snapshotFor(key), { recursive: true });
       writeFileSync(join(snapshotFor(key), "check_time.json"), "{}");
     }
-    const removed = removeAgyMcpServers("1009876543210", opts());
+    const removed = removeAgyMcpServers("a93db8", opts());
     expect(removed).toHaveLength(3);
     for (const key of Object.keys(servers())) {
       expect(existsSync(snapshotFor(key)), key).toBe(false);

@@ -312,7 +312,7 @@ describe("agy one-shot — running", () => {
 
 describe("agy one-shot — MCP scoping", () => {
   it("registers under its own oneshot scope and removes it afterwards", async () => {
-    expect(oneShotScope("heartbeat")).toBe("oneshot-heartbeat");
+    expect(oneShotScope("heartbeat")).toBe("o6b20e9");
     let sawScopeDuringRun: string[] = [];
     const original = params();
     await runOneShotAgent({
@@ -325,9 +325,7 @@ describe("agy one-shot — MCP scoping", () => {
       },
     } as never);
     expect(
-      sawScopeDuringRun.some((k) =>
-        k.startsWith("__talon__oneshot-heartbeat__"),
-      ),
+      sawScopeDuringRun.some((k) => k.startsWith("__talon__o6b20e9__")),
     ).toBe(true);
     // Afterwards: only the user's own entry is left.
     expect(Object.keys(servers())).toEqual(["user-own"]);
