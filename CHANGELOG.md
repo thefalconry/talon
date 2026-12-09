@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.41.2](https://github.com/thefalconry/talon/compare/v5.41.1...v5.41.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **agy:** short MCP scope names so agents keep their full toolset ([#1462](https://github.com/thefalconry/talon/issues/1462)) ([9186d89](https://github.com/thefalconry/talon/commit/9186d89750b5a65cc048e4f246e7219ea3cb3929))
+
 ## [5.41.1](https://github.com/thefalconry/talon/compare/v5.41.0...v5.41.1) (2026-12-09)
 
 
