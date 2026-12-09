@@ -8,7 +8,7 @@
  * codex both do — a heartbeat that only logged its final answer would
  * be undebuggable.
  *
- * Its MCP entries live under their own `__talon__oneshot-<label>__`
+ * Its MCP entries live under their own `__talon__o<hash of label>__`
  * scope so a heartbeat's servers never collide with a chat's, and are
  * removed in a `finally` whatever the run did.
  */
@@ -43,7 +43,9 @@ const ts = (): string => new Date().toISOString().slice(11, 19);
 
 /** MCP scope for one isolated run — never a chat's. */
 export function oneShotScope(contextLabel: string): string {
-  return `oneshot-${agyScopeSlug(contextLabel)}`;
+  // `o` + the short slug: never collides with a chat's (pure hex) scope,
+  // and keeps every tool name within Gemini's 64-character limit.
+  return `o${agyScopeSlug(contextLabel)}`;
 }
 
 interface SpawnOutcome {

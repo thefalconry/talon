@@ -29,7 +29,7 @@
  */
 
 import { join, dirname } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   mkdirSync,
   readFileSync,
@@ -91,14 +91,19 @@ interface AgyMcpConfigFile {
 // ── Naming ──────────────────────────────────────────────────────────────────
 
 /**
- * Chat ids contain characters (`-`, `@`, `:`) that also appear in
- * server names, so a raw join would make `__talon__a__b__c` ambiguous.
- * Normalise to a single safe token; the id only has to round-trip to
- * itself, not back to the chat id.
+ * A short, safe scope token for a chat id (or a one-shot label).
+ *
+ * Short on purpose: agy exposes each tool to Gemini as
+ * `mcp_<config key>_<tool>`, and Gemini caps a function name at 64
+ * characters. With the full chat id or agent label in the key
+ * (`__talon__oneshot-agent-agt-abfcc8b9__native-tools`, 49 characters)
+ * every tool name longer than ten characters was silently dropped —
+ * `device_exec`, `message_peer`, `report_result` among them. Six hex
+ * characters of a hash keep the key small enough for every Talon tool,
+ * and still only have to round-trip to themselves, never back to the id.
  */
 export function agyScopeSlug(chatId: string): string {
-  const slug = chatId.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return slug || "chat";
+  return createHash("sha256").update(chatId).digest("hex").slice(0, 6);
 }
 
 /** Full config key for one Talon server inside one scope. */
