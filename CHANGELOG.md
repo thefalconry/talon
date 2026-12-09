@@ -1,5 +1,40 @@
 # Changelog
 
+## [5.41.0](https://github.com/thefalconry/talon/compare/v5.40.1...v5.41.0) (2026-12-09)
+
+
+### Features
+
+* **agents:** shared blackboard and advisory leases for sub-agents ([#1301](https://github.com/thefalconry/talon/issues/1301)) ([edb5cd2](https://github.com/thefalconry/talon/commit/edb5cd21bff2225da81a1af761d8c54d1a7d7c30))
+* **backend:** add the Kimi Code CLI backend (kimi) ([#1432](https://github.com/thefalconry/talon/issues/1432)) ([009c9e9](https://github.com/thefalconry/talon/commit/009c9e980bde8f07bce7ca37a29177878bd14b78))
+* **kimi:** report plan usage from the CLI's local server ([#1434](https://github.com/thefalconry/talon/issues/1434)) ([c881938](https://github.com/thefalconry/talon/commit/c881938f289a83c0a12d728b659cd2e3bd486070))
+* **native:** let clients pick the heartbeat's model ([#1450](https://github.com/thefalconry/talon/issues/1450)) ([8b42767](https://github.com/thefalconry/talon/commit/8b42767266dcde03b42ce835cd96a36d99621a3f))
+* **node:** report uptime, memory and disk on Windows ([#1376](https://github.com/thefalconry/talon/issues/1376)) ([200824c](https://github.com/thefalconry/talon/commit/200824c8595cdd7aa78f93d73923f8162b669866))
+* **node:** start the macOS node at boot with sudo install ([#1374](https://github.com/thefalconry/talon/issues/1374)) ([9fff49b](https://github.com/thefalconry/talon/commit/9fff49bf3dad382fd0201399384d4ee7771e4007))
+
+
+### Bug Fixes
+
+* **agents:** treat empty instant runs as failures and respect open breakers on explicit backends ([#1300](https://github.com/thefalconry/talon/issues/1300)) ([15c0ebc](https://github.com/thefalconry/talon/commit/15c0ebcf0e2643d973b42dbf53e420b79c856964))
+* **agy,pulse:** fall back from retired agy models; drop non-numeric pulse registrations ([#1444](https://github.com/thefalconry/talon/issues/1444)) ([7cbb1b9](https://github.com/thefalconry/talon/commit/7cbb1b91b6293c6f80db2e2c1a9ce0900d5ae522))
+* **deps:** clear npm audit (cross-spawn 7.1.2, tar 8.1.0, ws 8.23.1) ([#1441](https://github.com/thefalconry/talon/issues/1441)) ([058e18d](https://github.com/thefalconry/talon/commit/058e18d3ee1852f8adb8b0f95205453d238eb380))
+* **security:** address code-scanning alerts ([#1452](https://github.com/thefalconry/talon/issues/1452)) ([72d5cdf](https://github.com/thefalconry/talon/commit/72d5cdfe78705cdad14427090b4170409cc37ecf))
+* **security:** close the two code-scanning alerts the first pass missed ([#1454](https://github.com/thefalconry/talon/issues/1454)) ([3d55d8e](https://github.com/thefalconry/talon/commit/3d55d8ee3771760bf96382a4929ef1ff2e0fa2b4))
+* **whatsapp:** connect with WhatsApp's current web version ([#1440](https://github.com/thefalconry/talon/issues/1440)) ([d4ff5a4](https://github.com/thefalconry/talon/commit/d4ff5a4bdb58f05504df3ea294b4857c2e5a444d))
+
+
+### Miscellaneous Chores
+
+* **deps:** Bump @brave/brave-search-mcp-server ([#1428](https://github.com/thefalconry/talon/issues/1428)) ([617ac73](https://github.com/thefalconry/talon/commit/617ac730a808398e75b9479ea8780a5f2799324a))
+* **deps:** Bump actions/setup-go from 7.0.0 to 7.1.0 ([#1429](https://github.com/thefalconry/talon/issues/1429)) ([a07032e](https://github.com/thefalconry/talon/commit/a07032e4b263e6e1c1868764782168316b3e6d51))
+* **deps:** Bump actions/setup-node from 7.1.0 to 7.2.0 ([#1442](https://github.com/thefalconry/talon/issues/1442)) ([83408a0](https://github.com/thefalconry/talon/commit/83408a049f2c8d0ae3d415c57d81e05e53afceb7))
+
+
+### Tests
+
+* **kimi:** run the subprocess hardening suites on POSIX only ([#1451](https://github.com/thefalconry/talon/issues/1451)) ([c255126](https://github.com/thefalconry/talon/commit/c2551265a6eee868493d374d88c8c0f23a518924))
+* **skill:** give the git-clone install tests 60 s on slow runners ([#1453](https://github.com/thefalconry/talon/issues/1453)) ([0c2e843](https://github.com/thefalconry/talon/commit/0c2e843ef100467f6cca50c4f69b78e2cf929ff0))
+
 ## [5.40.1](https://github.com/thefalconry/talon/compare/v5.40.0...v5.40.1) (2026-11-26)
 
 
