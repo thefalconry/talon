@@ -293,11 +293,14 @@ function psPinSetup(fingerprint: string): string {
  * curl flags for a bridge fetch. With a pin, `-k` stays on purpose: the
  * bridge cert is self-signed and curl still chain-verifies without `-k`,
  * even when the pin matches — while `--pinnedpubkey` is enforced with or
- * without `-k`. So the pin, not the chain, is the real check. Without one
- * (plain HTTP, nothing to pin) the flags are unchanged.
+ * without `-k`. So the pin, not the chain, is the real check. Without a pin
+ * there is no `-k`: over plain HTTP it would do nothing, and over HTTPS (a
+ * TLS-terminating proxy in front of a plain-HTTP bridge, `native.publicUrl`)
+ * the proxy's certificate must then pass curl's normal chain check, or the
+ * fetch — which carries the grant and returns the bearer credential — fails.
  */
 function curlFlags(spkiPin: string | undefined): string {
-  return spkiPin ? `-fsSk --pinnedpubkey "sha256//${sh(spkiPin)}"` : "-fsSk";
+  return spkiPin ? `-fsSk --pinnedpubkey "sha256//${sh(spkiPin)}"` : "-fsS";
 }
 
 // ── Generated commands ───────────────────────────────────────────────────────
@@ -317,11 +320,11 @@ export function installOneLiner(grant: NodeProvisionGrant): string {
       `iex ([TalonPin]::Get('${psq(url)}'))"`
     );
   }
-  // Plain HTTP: nothing to pin, and the trust-all callback is inert. The
-  // line is meant for cmd.exe, where $true survives the outer double quotes.
+  // No pin (plain HTTP, or HTTPS through a proxy with its own certificate):
+  // no trust-all callback, so an HTTPS proxy's certificate is checked the
+  // normal way. No `$` anywhere, so cmd.exe and PowerShell read it alike.
   return (
     `powershell -ExecutionPolicy Bypass -Command "` +
-    `[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; ` +
     `iwr -UseBasicParsing '${psq(url)}' | Select-Object -ExpandProperty Content | iex"`
   );
 }
@@ -351,7 +354,6 @@ export function autoInstallOneLiners(
       `${psPinSetup(grant.fingerprint)}; ` +
       `iex ([TalonPin]::Get${psUrl})"`
     : `powershell -ExecutionPolicy Bypass -Command "` +
-      `[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; ` +
       `iwr -UseBasicParsing ${psUrl} | Select-Object -ExpandProperty Content | iex"`;
   return { posix, windows };
 }
@@ -406,8 +408,7 @@ function psBinaryFetch(grant: NodeProvisionGrant): string {
   const url = `"$bridge/node/binary?provision=${ps(grant.token)}"`;
   return grant.fingerprint
     ? `${psPinSetup(grant.fingerprint)}\n[TalonPin]::Save(${url}, $bin)`
-    : `[Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }\n` +
-        `Invoke-WebRequest -UseBasicParsing ${url} -OutFile $bin`;
+    : `Invoke-WebRequest -UseBasicParsing ${url} -OutFile $bin`;
 }
 
 /**

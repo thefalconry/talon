@@ -86,7 +86,7 @@ describe("installer scripts", () => {
     const store = new NodeProvisionStore();
     const grant = store.create(BASE);
     expect(installOneLiner(grant)).toBe(
-      `curl -fsSk "${BASE.bridgeUrl}/node/install?provision=${grant.token}" | sh`,
+      `curl -fsS "${BASE.bridgeUrl}/node/install?provision=${grant.token}" | sh`,
     );
   });
 
@@ -144,7 +144,7 @@ describe("TLS pinning", () => {
     const { fingerprint: _drop, ...rest } = BASE;
     const unix = store.create({ ...rest, bridgeUrl: "http://10.0.0.2:19880" });
     expect(installOneLiner(unix)).toBe(
-      `curl -fsSk "http://10.0.0.2:19880/node/install?provision=${unix.token}" | sh`,
+      `curl -fsS "http://10.0.0.2:19880/node/install?provision=${unix.token}" | sh`,
     );
     const win = store.create({
       ...rest,
@@ -152,12 +152,50 @@ describe("TLS pinning", () => {
       goarch: "amd64",
       bridgeUrl: "http://10.0.0.2:19880",
     });
-    expect(installOneLiner(win)).toContain(
-      "ServerCertificateValidationCallback={$true}",
-    );
+    expect(installOneLiner(win)).toContain("iwr -UseBasicParsing");
+    expect(installOneLiner(win)).not.toContain("ValidationCallback");
     expect(store.openScript(win.token)!.script).toContain(
       "Invoke-WebRequest -UseBasicParsing",
     );
+  });
+
+  // An HTTPS URL with nothing to pin (a TLS proxy in front of a plain-HTTP
+  // bridge, native.publicUrl): the proxy's certificate must be verified the
+  // normal way, never skipped — the fetch carries the grant and returns the
+  // node's bearer credential (#1046).
+  it("never turns certificate checks off for an unpinned HTTPS URL", () => {
+    const store = new NodeProvisionStore();
+    const { fingerprint: _drop, ...rest } = BASE;
+    const bridgeUrl = "https://mesh.example.org";
+    const unix = store.create({ ...rest, bridgeUrl });
+    const line = installOneLiner(unix);
+    expect(line).toBe(
+      `curl -fsS "${bridgeUrl}/node/install?provision=${unix.token}" | sh`,
+    );
+    expect(line).not.toMatch(/(^|\s)-\w*k/);
+    expect(line).not.toContain("--insecure");
+    const script = store.openScript(unix.token)!.script;
+    expect(script).toContain(
+      `curl -fsS "$BRIDGE/node/binary?provision=${unix.token}" -o "$TMP"`,
+    );
+    expect(script).not.toMatch(/curl -\w*k/);
+
+    const win = store.create({
+      ...rest,
+      goos: "windows",
+      goarch: "amd64",
+      bridgeUrl,
+    });
+    expect(installOneLiner(win)).not.toContain("ValidationCallback");
+    expect(store.openScript(win.token)!.script).not.toContain(
+      "ValidationCallback",
+    );
+
+    const auto = autoInstallOneLiners({ bridgeUrl, token: "T" });
+    expect(auto.posix).toBe(
+      `curl -fsS "${bridgeUrl}/node/install?provision=T&os=$(uname -s)&arch=$(uname -m)" | sh`,
+    );
+    expect(auto.windows).not.toContain("ValidationCallback");
   });
 });
 
@@ -303,7 +341,7 @@ describe("auto grants", () => {
       token: "T",
     });
     expect(cmd.posix).toBe(
-      `curl -fsSk "http://100.64.0.7:19880/node/install?provision=T&os=$(uname -s)&arch=$(uname -m)" | sh`,
+      `curl -fsS "http://100.64.0.7:19880/node/install?provision=T&os=$(uname -s)&arch=$(uname -m)" | sh`,
     );
     expect(cmd.windows).toContain(
       "&os=windows&arch=' + $env:PROCESSOR_ARCHITECTURE",
