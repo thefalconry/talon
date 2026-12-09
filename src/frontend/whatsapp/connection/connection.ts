@@ -26,6 +26,7 @@ import {
   type WhatsAppRuntime,
 } from "../runtime.js";
 import { makeWaLogger } from "./wa-logger.js";
+import { resolveWaVersion } from "./wa-version.js";
 import { errorText } from "../../health/outage.js";
 
 /** What the connection loop should do after a socket ends. */
@@ -172,12 +173,16 @@ async function connectOnce(
   // Atomic replacement for Baileys' useMultiFileAuthState — same disk
   // format, torn-write-proof (see auth-state.ts for why that matters).
   const { state, saveCreds } = await useAtomicAuthState(dirs.whatsappAuth);
+  const version = await resolveWaVersion();
   // stop() ends runtime.sock, which is still null while auth loads; a
   // socket built after it would never close and stop() would wait forever.
   if (runtime.stopping) return "stop";
   const socket = makeWASocket({
     auth: state,
     logger: makeWaLogger(),
+    // An outdated built-in version makes WhatsApp close every connect
+    // with 405; see wa-version.ts.
+    ...(version ? { version } : {}),
     markOnlineOnConnect: false,
     // The account is a bot: announcing "online" would suppress the
     // phone's own notifications for the human who owns the number.

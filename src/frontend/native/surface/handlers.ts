@@ -207,7 +207,7 @@ export function buildBridgeHandlers(
         contentType,
       });
     },
-    listModels: (chatId) => listModels(runtime, chatId),
+    listModels: (chatId, role) => listModels(runtime, chatId, role),
     setModel: (id, model) => setModel(runtime, id, model),
     listBackends: (id) => listBackends(runtime, id),
     setBackend: (id, backend) => setBackend(runtime, id, backend),

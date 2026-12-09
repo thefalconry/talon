@@ -32,8 +32,17 @@ import { broadcastStatus } from "./status.js";
 export async function listModels(
   runtime: NativeRuntime,
   chatId?: string,
+  role?: string,
 ): Promise<{ active: string; models: ModelOption[] }> {
   const { config } = runtime;
+  // The heartbeat's catalog is its own backend's; `active` is empty while
+  // it follows the main model.
+  if (role === "heartbeat") {
+    return listBackendModels(
+      config.heartbeatBackend ?? config.backend,
+      config.heartbeatModel ?? "",
+    );
+  }
   // Resolve the chat's *own* backend so the model list tracks whatever
   // backend the chat is currently bound to, not the one before a switch.
   // Fall back to the global default backend when there's no chat / the
@@ -50,7 +59,13 @@ export async function listModels(
       /* pool not ready — keep global defaults */
     }
   }
+  return listBackendModels(backendId, active);
+}
 
+async function listBackendModels(
+  backendId: string,
+  active: string,
+): Promise<{ active: string; models: ModelOption[] }> {
   // Pull the models dynamically from the gateway for that backend. Prefer
   // an already-pooled instance of the *resolved* backend (the persisted
   // choice — the chat's live binding can lag it after a failed boot-time

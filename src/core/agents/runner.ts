@@ -48,6 +48,7 @@ import {
 } from "../engine/backend-controller/index.js";
 import {
   chooseBackend,
+  openBreaker,
   getBackendHeadroom,
   type BackendHeadroom,
   recordBackendRunFailure,
@@ -112,8 +113,23 @@ export const DEFAULT_AGENT_CAPS: AgentCaps = {
   minHeadroomPct: 25,
 };
 
+/**
+ * How long a run may go on after `report_result` before it is ended. Its job
+ * is done and the tool told it to stop, so this only leaves room for a last
+ * message; further turns would spend tokens on a result already recorded.
+ */
+const DEFAULT_REPORT_GRACE_MS = 15_000;
+
 /** Floor the tool boundary clamps a requested `timeout_s` up to. */
 const MIN_TIMEOUT_MS = 30_000;
+
+/** Raised to end a run that kept going after it reported. */
+class AgentWoundDownError extends Error {
+  constructor(graceMs: number) {
+    super(`run ended ${graceMs}ms after report_result`);
+    this.name = "AgentWoundDownError";
+  }
+}
 
 /** Raised to abort a run the no-progress watchdog gave up on. */
 class AgentStalledError extends Error {
@@ -425,6 +441,22 @@ export async function spawnAgent(
   if (!isBackendAllowed(backendId)) {
     return { ok: false, error: disallowedBackendError(backendId) };
   }
+  // Routing already steers around open breakers; an explicit pin bypasses
+  // it, so refuse here rather than burn a run on a backend known to fail.
+  const tripped = spec.backendId ? openBreaker(backendId) : undefined;
+  if (tripped) {
+    const minutes = Math.max(
+      1,
+      Math.ceil((tripped.until - Date.now()) / 60_000),
+    );
+    return {
+      ok: false,
+      error:
+        `Backend "${backendId}" is failing right now (${tripped.reason}); ` +
+        `its circuit breaker is open for another ~${minutes}m. Omit ` +
+        `backend= to let routing pick a healthy one.`,
+    };
+  }
   const minHeadroomPct = capsHolder.caps.minHeadroomPct;
   if (!spec.force && minHeadroomPct > 0) {
     const refusal = headroomRefusal(
@@ -560,6 +592,10 @@ async function buildRunParams(
   };
 }
 
+/** Settlement error for a run that returned having done nothing at all. */
+const EMPTY_RUN_ERROR =
+  "empty run: the agent produced no output and made no tool calls";
+
 /** Settle a run that returned normally, applying the result precedence. */
 function settleSuccess(
   id: string,
@@ -567,6 +603,7 @@ function settleSuccess(
   lastText: string,
   usage: TaskUsage | undefined,
   trail: AgentTrail,
+  emptyRun = false,
 ): AgentRecord | null {
   if (agentRegistry.hasReported(id)) {
     task.succeed(usage);
@@ -585,8 +622,9 @@ function settleSuccess(
       ...(usage ? { usage } : {}),
     });
   }
-  const error =
-    "the agent finished without calling report_result and produced no text";
+  const error = emptyRun
+    ? EMPTY_RUN_ERROR
+    : "the agent finished without calling report_result and produced no text";
   task.fail(new Error(error), usage);
   return agentRegistry.settle(id, {
     state: "failed",
@@ -670,10 +708,53 @@ function watchRun(
 }
 
 /**
+ * A run that reported nothing, said nothing and called no tools did not
+ * work, whatever the backend's exit code claims — count it against the
+ * backend so the breaker can open on it. Returns whether it was empty.
+ */
+function recordFinishedRun(
+  backendId: string,
+  id: string,
+  lastText: string,
+  toolCalls: number,
+): boolean {
+  const emptyRun =
+    !agentRegistry.hasReported(id) && lastText.trim() === "" && toolCalls === 0;
+  if (emptyRun) {
+    recordBackendRunFailure(backendId, new Error(EMPTY_RUN_ERROR));
+  } else {
+    recordBackendRunSuccess(backendId);
+  }
+  return emptyRun;
+}
+
+/**
  * Drive one run end to end. Never rejects — it is the tail of a
  * fire-and-forget spawn, so every failure has to end as a settled record
  * their parent is told about.
  */
+/** Arms the timer that ends a run which keeps going after it reported. */
+function windDownAfterReport(abortController: AbortController): {
+  arm: () => void;
+  cancel: () => void;
+  fired: () => boolean;
+} {
+  const graceMs = capsHolder.caps.reportGraceMs ?? DEFAULT_REPORT_GRACE_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let fired = false;
+  return {
+    arm: () => {
+      timer = setTimeout(() => {
+        fired = true;
+        abortController.abort(new AgentWoundDownError(graceMs));
+      }, graceMs);
+      timer.unref();
+    },
+    cancel: () => clearTimeout(timer),
+    fired: () => fired,
+  };
+}
+
 async function runAgent(
   record: AgentRecord,
   spec: AgentSpawnSpec,
@@ -701,7 +782,13 @@ async function runAgent(
     ...(chatId !== undefined ? { chatId } : {}),
   });
   task.bind({ model, backendId: record.backendId });
-  agentRegistry.start(id, { model, abort: abortController, taskId: task.id });
+  const windDown = windDownAfterReport(abortController);
+  agentRegistry.start(id, {
+    model,
+    abort: abortController,
+    taskId: task.id,
+    onReported: windDown.arm,
+  });
   task.start();
 
   let settled: AgentRecord | null = null;
@@ -767,13 +854,19 @@ async function runAgent(
             trail.snapshot(),
           );
         } else {
-          recordBackendRunSuccess(record.backendId);
+          const emptyRun = recordFinishedRun(
+            record.backendId,
+            id,
+            capture.last,
+            trail.toolCalls,
+          );
           settled = settleSuccess(
             id,
             task,
             capture.last,
             usage ?? undefined,
             trail.snapshot(),
+            emptyRun,
           );
         }
       }
@@ -781,11 +874,22 @@ async function runAgent(
   } catch (err) {
     if (agentRegistry.isInterrupted(id)) {
       settled = null;
+    } else if (windDown.fired() && !agentRegistry.killRequested(id)) {
+      // Ended by us, after it reported: the run succeeded, and the abort says
+      // nothing about the backend's health.
+      settled = settleSuccess(
+        id,
+        task,
+        capture.last,
+        undefined,
+        trail.snapshot(),
+      );
     } else {
       if (!watch.stalled) recordBackendRunFailure(record.backendId, err);
       settled = settleFailure(id, task, err, trail.snapshot(), watch.stalled);
     }
   } finally {
+    windDown.cancel();
     watchdog.stop();
     closeTrail(id);
     await release().catch((err: unknown) =>
@@ -793,6 +897,21 @@ async function runAgent(
     );
   }
 
+  await concludeRun(record, task, settled, model, timeoutMs);
+}
+
+/**
+ * After the run has ended: park it if a daemon shutdown interrupted it,
+ * otherwise clean up, reap its children and deliver the settlement.
+ */
+async function concludeRun(
+  record: AgentRecord,
+  task: TaskHandle,
+  settled: AgentRecord | null,
+  model: string,
+  timeoutMs: number | undefined,
+): Promise<void> {
+  const id = record.id;
   if (agentRegistry.isInterrupted(id)) {
     // Parked by a daemon shutdown: the persisted row stays `running` for
     // the next boot to resume. No settlement, no delivery, no reaping — the

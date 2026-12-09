@@ -16,7 +16,11 @@ import { getState, agyBinary } from "./state.js";
 import { registerMcpForChat, unregisterMcpForChat } from "./mcp/register.js";
 import { ensureChild, killChild } from "./process/child.js";
 import { selectAgyRun } from "./effort.js";
-import { catalogForSelection, getDefaultModelId } from "./models.js";
+import {
+  catalogForSelection,
+  getDefaultModelId,
+  liveModelId,
+} from "./models.js";
 
 /**
  * Drop everything this chat holds: kill the child, remove its MCP
@@ -51,7 +55,7 @@ export async function warmSession(chatId: string): Promise<void> {
     // Same resolution as the turn itself, so the warm child's spec
     // matches and is reused instead of respawned on the first message.
     const { model, effort } = selectAgyRun(
-      settings.model ?? config.model ?? getDefaultModelId(),
+      await liveModelId(settings.model ?? config.model ?? getDefaultModelId()),
       settings.effort,
       settings.effort ? await catalogForSelection() : [],
     );

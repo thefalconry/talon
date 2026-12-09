@@ -27,6 +27,11 @@ export function initHeartbeat(cfg: HeartbeatConfig): void {
   hb.config = cfg;
 }
 
+/** Point later heartbeat runs at another model; undefined follows the main one. */
+export function setHeartbeatModel(model: string | undefined): void {
+  if (hb.config) hb.config = { ...hb.config, heartbeatModel: model };
+}
+
 /**
  * Start the heartbeat timer. First run happens after a 5-minute startup delay,
  * then repeats at the configured interval.

@@ -24,6 +24,22 @@ import { classifyClose } from "./pairing.js";
 import { acquireManualPairing, releaseManualPairing } from "./pairing-lock.js";
 import { bareId } from "./identity.js";
 import { makeWaLogger } from "./wa-logger.js";
+import { withWaVersion } from "./wa-version.js";
+
+/** The manual-pairing socket: same timings as before, current WA version. */
+async function openPairingSocket(
+  state: Awaited<ReturnType<typeof useAtomicAuthState>>["state"],
+): Promise<WASocket> {
+  return makeWASocket(
+    await withWaVersion({
+      auth: state,
+      logger: makeWaLogger(),
+      markOnlineOnConnect: false,
+      qrTimeout: 120_000,
+      connectTimeoutMs: 60_000,
+    }),
+  );
+}
 
 /** How long one attempt may run before reporting "expired". */
 const ATTEMPT_WINDOW_MS = 150_000;
@@ -65,13 +81,7 @@ export async function beginPairingAttempt(
   /** One socket generation; 515 recurses once with the same creds. */
   const connect = async (afterPairing: boolean): Promise<void> => {
     const { state, saveCreds } = await useAtomicAuthState(dirs.whatsappAuth);
-    const socket = makeWASocket({
-      auth: state,
-      logger: makeWaLogger(),
-      markOnlineOnConnect: false,
-      qrTimeout: 120_000,
-      connectTimeoutMs: 60_000,
-    });
+    const socket = await openPairingSocket(state);
     sock = socket;
     socket.ev.on("creds.update", saveCreds);
     socket.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {

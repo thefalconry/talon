@@ -75,8 +75,12 @@ const decodeTomlValue = (raw) => {
   return v;
 };
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 const setNested = (obj, dottedKey, value) => {
   const parts = dottedKey.split(".");
+  // Never walk into the prototype chain (CodeQL: js/prototype-pollution-utility).
+  if (parts.some((p) => UNSAFE_KEYS.has(p))) return;
   let cur = obj;
   for (let i = 0; i < parts.length - 1; i++) {
     const k = parts[i];

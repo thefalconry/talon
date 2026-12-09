@@ -34,6 +34,7 @@ vi.mock("../core/background/pulse/pulse.js", () => ({
   stopPulseTimer: vi.fn(),
 }));
 vi.mock("../core/background/heartbeat/index.js", () => ({
+  setHeartbeatModel: vi.fn(),
   startHeartbeatTimer: vi.fn(),
   stopHeartbeatTimer: vi.fn(),
 }));
@@ -44,7 +45,7 @@ const { persistConfigPatch } = await import("../core/config/persist.js");
 const { setTimezone } = await import("../util/time.js");
 const { startPulseTimer, stopPulseTimer } =
   await import("../core/background/pulse/pulse.js");
-const { startHeartbeatTimer, stopHeartbeatTimer } =
+const { setHeartbeatModel, startHeartbeatTimer, stopHeartbeatTimer } =
   await import("../core/background/heartbeat/index.js");
 import type { TalonConfig } from "../core/config/index.js";
 
@@ -86,6 +87,20 @@ describe("configSnapshot", () => {
       messages: 7,
     });
     expect(snap.health.memoryMb).toBeGreaterThan(0);
+  });
+
+  it("reports the heartbeat's model and backend, empty while it follows the main model", () => {
+    const config = fakeConfig();
+    expect(configSnapshot(config)).toMatchObject({
+      heartbeatModel: "",
+      heartbeatBackend: "claude",
+    });
+    config.heartbeatBackend = "codex";
+    config.heartbeatModel = "gpt-5";
+    expect(configSnapshot(config)).toMatchObject({
+      heartbeatModel: "gpt-5",
+      heartbeatBackend: "codex",
+    });
   });
 
   it("falls back to the raw model id when the catalog does not know it", () => {
@@ -134,6 +149,22 @@ describe("applyConfigUpdate", () => {
     expect(setTimezone).toHaveBeenLastCalledWith(undefined);
     // An undefined value removes the key from disk rather than storing null.
     expect("timezone" in onDisk()).toBe(false);
+  });
+
+  it("pins the heartbeat model live, and unpins it on an empty string", () => {
+    const config = fakeConfig();
+    applyConfigUpdate(config, { heartbeatModel: " claude-haiku-5 " });
+    expect(config.heartbeatModel).toBe("claude-haiku-5");
+    expect(setHeartbeatModel).toHaveBeenLastCalledWith("claude-haiku-5");
+    expect(onDisk().heartbeatModel).toBe("claude-haiku-5");
+
+    applyConfigUpdate(config, { heartbeatModel: "" });
+    expect(config.heartbeatModel).toBeUndefined();
+    expect(setHeartbeatModel).toHaveBeenLastCalledWith(undefined);
+    expect("heartbeatModel" in onDisk()).toBe(false);
+
+    applyConfigUpdate(config, { heartbeatModel: 4 });
+    expect(setHeartbeatModel).toHaveBeenCalledTimes(2);
   });
 
   it("re-arms the pulse timer on toggle and enforces the interval floor", () => {

@@ -16,6 +16,7 @@ function printProviderConfigs(config: Config): void {
     opencode: "OpenCode (@opencode-ai/sdk)",
     codex: "OpenAI Codex CLI",
     agy: "Google Antigravity CLI",
+    kimi: "Moonshot Kimi Code CLI",
     "openai-agents": "OpenAI Agents (@openai/agents)",
   };
   const label =

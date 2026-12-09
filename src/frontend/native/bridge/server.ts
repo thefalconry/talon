@@ -690,7 +690,9 @@ export class BridgeServer {
     try {
       await route(ctx);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      // The message only: a non-Error throw is stringified nowhere near the
+      // client, so no stack or object dump leaks. CodeQL: js/stack-trace-exposure.
+      const msg = err instanceof Error ? err.message : "Request failed";
       return this.json(res, 400, { ok: false, error: msg });
     }
   }
