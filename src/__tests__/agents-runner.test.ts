@@ -154,7 +154,11 @@ type OneShot = BackgroundRunner["runOneShotAgent"];
  */
 async function withBackend(
   run: OneShot,
-  extras: { cleanup?: () => void; models?: ModelCatalog } = {},
+  extras: {
+    cleanup?: () => void;
+    models?: ModelCatalog;
+    config?: TalonConfig;
+  } = {},
 ): Promise<void> {
   registerBackend(
     backendFactory("claude", composeBackend({ id: "claude", label: "claude" })),
@@ -171,7 +175,7 @@ async function withBackend(
       extras.cleanup,
     ),
   );
-  await initBackendPool(STUB_CONFIG, STUB_CTX);
+  await initBackendPool(extras.config ?? STUB_CONFIG, STUB_CTX);
 }
 
 /** Spawn on the transient background backend. */
@@ -338,6 +342,36 @@ function liveParent(backendId: string, model: string): AgentParent {
   });
   return { kind: "agent", agentId: parent.record.id };
 }
+
+describe("spawnAgent default model", () => {
+  it("prefers backendDefaults over the backend's built-in default", async () => {
+    const run = vi.fn<OneShot>(async () => {});
+    await withBackend(run, {
+      models: twoModels("sonnet", "haiku"),
+      config: {
+        ...STUB_CONFIG,
+        backendDefaults: { codex: "haiku" },
+      } as TalonConfig,
+    });
+    const outcome = await spawn();
+    expect(outcome).toMatchObject({ ok: true, model: "haiku" });
+    if (outcome.ok) await settled(outcome.agentId);
+  });
+
+  it("ignores a backendDefaults entry the backend does not offer", async () => {
+    const run = vi.fn<OneShot>(async () => {});
+    await withBackend(run, {
+      models: twoModels("sonnet", "haiku"),
+      config: {
+        ...STUB_CONFIG,
+        backendDefaults: { codex: "retired-model" },
+      } as TalonConfig,
+    });
+    const outcome = await spawn();
+    expect(outcome).toMatchObject({ ok: true, model: "sonnet" });
+    if (outcome.ok) await settled(outcome.agentId);
+  });
+});
 
 describe("spawnAgent inheritance and allowlist", () => {
   it("a child of an agent inherits its backend and model without routing", async () => {
