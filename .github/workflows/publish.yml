@@ -59,7 +59,9 @@ jobs:
       - name: Publish
         run: |
           npm --version
-          npm publish ./dist/*.tgz --provenance --access public
+          # Verbose until trusted publishing is confirmed working: the OIDC
+          # exchange (or why npm skipped it) only shows at this level.
+          npm publish ./dist/*.tgz --provenance --access public --loglevel verbose
 
   # ── Verify the published package actually works ────────────────
   smoke-test:
