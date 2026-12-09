@@ -1729,7 +1729,7 @@ describe("MeshService node provisioning", () => {
     const minted = await service.makeNodeInstallLink("macos", "aarch64");
     expect(minted.ok).toBe(true);
     expect(minted.text).toContain(
-      'curl -fsSk "https://100.64.0.7:19880/node/install?provision=',
+      'curl -fsS "https://100.64.0.7:19880/node/install?provision=',
     );
 
     const token = /provision=([A-Za-z0-9_-]+)/.exec(minted.text)![1]!;
@@ -1803,7 +1803,7 @@ describe("MeshService node provisioning", () => {
     const minted = await service.makeNodeInstallLink(undefined, undefined);
     expect(minted.ok).toBe(true);
     expect(minted.text).toContain(
-      'curl -fsSk "https://mesh.example.org/node/install?provision=',
+      'curl -fsS "https://mesh.example.org/node/install?provision=',
     );
     expect(minted.text).toContain('&os=$(uname -s)&arch=$(uname -m)" | sh');
     expect(minted.text).toContain("$env:PROCESSOR_ARCHITECTURE");
