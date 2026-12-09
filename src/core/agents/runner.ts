@@ -360,8 +360,36 @@ function errText(err: unknown): string {
 }
 
 /**
+ * The operator's `backendDefaults` entry for a backend, when the backend
+ * still accepts it. It outranks the backend's built-in default, the same
+ * precedence the router's `resolveRoutedModel` uses, so a spawn with no
+ * model runs what the operator chose rather than a code constant that may
+ * have gone stale. A configured id the backend rejects is skipped with a
+ * warning.
+ */
+async function configuredDefault(
+  backend: Backend,
+  backendId: string,
+): Promise<string | undefined> {
+  const configured = getPoolConfig()?.backendDefaults?.[backendId];
+  if (!configured) return undefined;
+  try {
+    if (await isModelValidForBackend(backend, configured)) return configured;
+  } catch {
+    // Validation failed outright: fall through to the backend default.
+  }
+  logWarn(
+    "agents",
+    `backendDefaults.${backendId} "${configured}" is not selectable on ` +
+      `that backend; using its built-in default instead.`,
+  );
+  return undefined;
+}
+
+/**
  * Resolve the model for a run: an explicit id is validated against the
- * backend, an absent one falls back to that backend's own default. Returns
+ * backend, an absent one falls back to `backendDefaults` for that backend,
+ * then to the backend's own default. Returns
  * the error text a tool should show instead of throwing.
  */
 async function resolveRun(
@@ -402,6 +430,8 @@ async function resolveRun(
     }
     return { ok: true, model: requested, background };
   }
+  const configured = await configuredDefault(backend, backendId);
+  if (configured) return { ok: true, model: configured, background };
   let fallback: string | null | undefined;
   try {
     fallback = await backend.models?.getDefaultModelId();

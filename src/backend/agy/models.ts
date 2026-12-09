@@ -299,16 +299,36 @@ function fallbackFor(id: string, models: readonly AgyModelInfo[]): string {
     reportedStale.add(id);
     logWarn(
       "agent",
-      `agy no longer offers "${id}"; running "${fallback.id}" instead. ` +
-        `Pick a current model with /model or update the config.`,
+      id === AGY_DEFAULT_MODEL
+        ? `agy no longer offers its built-in default "${id}"; using ` +
+            `"${fallback.id}" instead. Set backendDefaults.agy to pin one.`
+        : `agy no longer offers "${id}"; running "${fallback.id}" instead. ` +
+            `Pick a current model with /model or update the config.`,
     );
   }
   return fallback.id;
 }
 
-/** Default model id. */
+/**
+ * Default model id: [AGY_DEFAULT_MODEL] while agy still lists it.
+ * Antigravity retires ids without notice, and headless agy exits on an
+ * unknown `--model`, so a stale built-in default would fail every run that
+ * relies on it (a sub-agent spawned with no model, a routed heartbeat).
+ * When the catalog no longer offers it, the first listed model is the
+ * default instead, with a single warning. An empty catalog (probe failed,
+ * no binary, not probed yet) keeps the built-in id rather than guessing.
+ *
+ * Synchronous, judged against the cached catalog, for the spawn paths that
+ * must not wait on a probe; [resolveDefaultModelId] probes a cold catalog
+ * first.
+ */
 export function getDefaultModelId(): string {
-  return AGY_DEFAULT_MODEL;
+  return fallbackFor(AGY_DEFAULT_MODEL, catalog);
+}
+
+/** [getDefaultModelId] after warming a cold catalog. */
+export async function resolveDefaultModelId(): Promise<string> {
+  return fallbackFor(AGY_DEFAULT_MODEL, await effectiveModels());
 }
 
 /** Look up one model, synthesising an entry for an unlisted id. */

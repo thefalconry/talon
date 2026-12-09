@@ -39,7 +39,7 @@ import { getAgyPlanUsage, resetAgyPlanUsage } from "./plan-usage.js";
 import { unregisterAllMcp } from "./mcp/register.js";
 import {
   resolveModel,
-  getDefaultModelId,
+  resolveDefaultModelId,
   getModelInfo,
   getSettingsPresentation,
   getProviders,
@@ -73,7 +73,7 @@ const agyFactory: BackendFactory = {
 
     const models: ModelCatalog = {
       resolveModelInfo: (q) => resolveModel(q),
-      getDefaultModelId: () => getDefaultModelId(),
+      getDefaultModelId: () => resolveDefaultModelId(),
       getRawModelInfo: (id) => getModelInfo(id),
       getSettingsPresentation: (m, options) =>
         getSettingsPresentation(m, options),
