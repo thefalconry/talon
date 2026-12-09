@@ -137,8 +137,16 @@ function storedDir(dir: string): string {
   return `~/${relative(home, dir).split(sep).join("/")}`;
 }
 
+/**
+ * The client-facing failure: an Error's message only. A non-Error throw
+ * is never stringified into the response (CodeQL: js/stack-trace-exposure);
+ * the gateway logs the real cause.
+ */
 function failure(err: unknown): { ok: false; error: string } {
-  return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  return {
+    ok: false,
+    error: err instanceof Error ? err.message : "Account change failed",
+  };
 }
 
 // One change at a time: two quick adds must not both pick `claude-2`.
