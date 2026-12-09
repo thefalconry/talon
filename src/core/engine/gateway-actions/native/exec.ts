@@ -13,7 +13,7 @@ import { stat as fsStat } from "node:fs/promises";
 import { getTeleport } from "../../../mesh/devices/teleport.js";
 import { createOutputCapture } from "../../../../util/exec-output.js";
 import { bashBackground } from "./exec-background.js";
-import { DetachRefused, detachLocalRun } from "./exec-detach.js";
+import { DetachRefused, detachLocalRun } from "./detach/exec-detach.js";
 import { getMeshService } from "../../../mesh/index.js";
 import { bashTeleported } from "./exec-remote.js";
 import { resolvePathParam } from "./params.js";

@@ -17,12 +17,12 @@ import {
   DetachRefused,
   detachLocalRun,
   liveLocalJobs,
-} from "../core/engine/gateway-actions/native/exec-detach.js";
+} from "../core/engine/gateway-actions/native/detach/exec-detach.js";
 import {
   bashLogDir,
   openBashLog,
   resetBashLogDir,
-} from "../core/engine/gateway-actions/native/bash-log.js";
+} from "../core/engine/gateway-actions/native/detach/bash-log.js";
 
 function start(script: string) {
   const child = spawn("bash", ["-c", script], { detached: true });

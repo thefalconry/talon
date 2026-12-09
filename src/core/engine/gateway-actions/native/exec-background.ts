@@ -9,7 +9,7 @@
 import { spawn } from "node:child_process";
 import { closeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { openBashLog } from "./bash-log.js";
+import { openBashLog } from "./detach/bash-log.js";
 import { renderExec, type Result } from "./results.js";
 
 /** How long a background launch waits to catch fast failures. */

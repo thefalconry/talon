@@ -17,9 +17,9 @@
 
 import type { ChildProcess } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { getMeshService } from "../../../mesh/index.js";
+import { getMeshService } from "../../../../mesh/index.js";
 import { openBashLog } from "./bash-log.js";
-import type { Result } from "./results.js";
+import type { Result } from "../results.js";
 
 /** Same hard stop as a node's exec job. */
 const MAX_JOB_MS = 24 * 60 * 60_000;
