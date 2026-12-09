@@ -1,5 +1,18 @@
 # Changelog
 
+## [5.41.1](https://github.com/thefalconry/talon/compare/v5.41.0...v5.41.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mesh:** no curl -k or trust-all callback in node installers without a pin ([#1456](https://github.com/thefalconry/talon/issues/1456)) ([72e4868](https://github.com/thefalconry/talon/commit/72e4868b81585c000628bcebd18345c72440aebb)), closes [#1046](https://github.com/thefalconry/talon/issues/1046)
+
+
+### Miscellaneous Chores
+
+* **deps-dev:** Bump the dev-dependencies group across 1 directory with 8 updates ([#1448](https://github.com/thefalconry/talon/issues/1448)) ([20e4338](https://github.com/thefalconry/talon/commit/20e43382c0a9a821e268d106acb25c7e581e531c))
+* **deps:** Bump the codeql-action group across 1 directory with 2 updates ([#1436](https://github.com/thefalconry/talon/issues/1436)) ([dc1767e](https://github.com/thefalconry/talon/commit/dc1767e318f4899a6bce1be814eaf033ddce8f9c))
+
 ## [5.41.0](https://github.com/thefalconry/talon/compare/v5.40.1...v5.41.0) (2026-12-09)
 
 
