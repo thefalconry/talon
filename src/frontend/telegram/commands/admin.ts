@@ -268,7 +268,7 @@ function registerUnknownCommandSuggester(bot: Bot, config: TalonConfig): void {
     const [, name, mention] = typed;
     // In groups a command can be addressed to another bot — not ours
     // to answer.
-    if (mention && mention.toLowerCase() !== ctx.me.username.toLowerCase()) {
+    if (mention && mention.toLowerCase() !== ctx.me.username?.toLowerCase()) {
       return next();
     }
     const suggestion = closestMatch(name.toLowerCase(), commandNames);
