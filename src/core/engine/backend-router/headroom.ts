@@ -23,7 +23,9 @@
  * the ceiling drops the backend whenever anything else is left:
  *
  *   - the backend's own telemetry reports a rejected credential
- *     (`UsageTelemetry.getAuthFailure`, e.g. the Codex usage endpoint's 401);
+ *     (`UsageTelemetry.getAuthFailure`, e.g. the Codex usage endpoint's 401)
+ *     or no credential at all (`UsageTelemetry.getMissingCredentials`, a
+ *     backend that was never signed in);
  *   - the run breaker is open (`breaker.ts`): an auth failure or repeated
  *     failures on runs routed there.
  *
@@ -317,10 +319,33 @@ async function defaultModelOf(
 }
 
 function authFailureOf(
-  usage: { getAuthFailure?(): string | undefined } | undefined,
+  usage:
+    | {
+        getAuthFailure?(): string | undefined;
+        getMissingCredentials?(): string | undefined;
+      }
+    | undefined,
 ): string | undefined {
   try {
-    return usage?.getAuthFailure?.call(usage) || undefined;
+    return (
+      missingCredentialsOf(usage) ||
+      usage?.getAuthFailure?.call(usage) ||
+      undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why a backend has no credential at all, per its own cheap check. Never
+ * throws: a check that fails says nothing, and the backend stays usable.
+ */
+export function missingCredentialsOf(
+  usage: { getMissingCredentials?(): string | undefined } | undefined,
+): string | undefined {
+  try {
+    return usage?.getMissingCredentials?.call(usage) || undefined;
   } catch {
     return undefined;
   }

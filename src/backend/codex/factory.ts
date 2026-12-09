@@ -24,7 +24,11 @@ import {
   getPlanUsage as getCodexPlanUsage,
 } from "./plan-usage.js";
 
-import { initCodexAgent, getCodexAuthInfo } from "./init.js";
+import {
+  initCodexAgent,
+  getCodexAuthInfo,
+  getCodexMissingCredentials,
+} from "./init.js";
 import { handleMessage as codexHandleMessage } from "./handler/index.js";
 import { runOneShotAgent as codexRunOneShotAgent } from "./one-shot.js";
 import { resetState as resetCodexState } from "./state.js";
@@ -92,6 +96,7 @@ const codexFactory: BackendFactory = {
     const usage: UsageTelemetry = {
       getPlanUsage: () => getCodexPlanUsage(),
       getAuthFailure: () => getCodexAuthFailure(),
+      getMissingCredentials: () => getCodexMissingCredentials(),
     };
 
     const backend = composeBackend({

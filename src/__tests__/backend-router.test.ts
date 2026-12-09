@@ -20,7 +20,7 @@ vi.mock("../core/engine/backend-controller/index.js", () => ({
 
 const { chooseBackend, taskClassForEffort } =
   await import("../core/engine/backend-router/router.js");
-const { resetHeadroomCacheForTest } =
+const { resetHeadroomCacheForTest, getBackendHeadroom } =
   await import("../core/engine/backend-router/headroom.js");
 
 /** A pooled backend that reports one plan window at `percent` used. */
@@ -33,6 +33,14 @@ function planned(percent: number) {
         windows: [{ label: "5h", percent }],
       }),
     },
+  };
+}
+
+/** A pooled backend that was never signed in (#1445). */
+function unconfigured() {
+  return {
+    background: {},
+    usage: { getMissingCredentials: () => "not signed in" },
   };
 }
 
@@ -216,6 +224,35 @@ describe("ranking", () => {
       config: config({ backendBudgets: { agy: { tokensPer5h: 1_000_000 } } }),
     });
     expect(withBudget.backendId).toBe("agy");
+  });
+
+  it("never routes to a backend with no credentials (#1445)", async () => {
+    // claude is over the ceiling; the unconfigured codex reports no usage,
+    // so before #1445 it cleared the ceiling and took the work.
+    pool({ claude: planned(95), codex: unconfigured() });
+    const decision = await chooseBackend({
+      purpose: "heartbeat",
+      chatBackendId: "claude",
+      config: config(),
+    });
+    expect(decision.backendId).toBe("claude");
+  });
+
+  it("keeps the caller's own backend in the running even without credentials", async () => {
+    pool({ codex: unconfigured() });
+    const decision = await chooseBackend({
+      purpose: "subagent",
+      chatBackendId: "codex",
+      config: config(),
+    });
+    expect(decision.backendId).toBe("codex");
+  });
+
+  it("reports a backend with no credentials as unavailable", async () => {
+    pool({ codex: unconfigured() });
+    const entry = await getBackendHeadroom("codex", "Codex", config());
+    expect(entry.unavailable).toBe("not signed in");
+    expect(entry.headroom).toBe(0);
   });
 
   it("falls back to the caller's backend when nothing is available", async () => {
