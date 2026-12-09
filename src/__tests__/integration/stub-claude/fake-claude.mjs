@@ -48,8 +48,9 @@ const log = (msg) => {
 
 // ── MCP config + client management ──────────────────────────────────────────
 //
-// The SDK passes `--mcp-config '<json>'` on the binary's argv based on the
-// `mcpServers` option. The real claude binary spawns those subprocesses and
+// The SDK passes the `mcpServers` option either as `--mcp-config '<json>'`
+// on the binary's argv (mcpServersDelivery: "argv") or, by default since
+// Agent SDK 0.3.336, in the initialize control request (merged in below). The real claude binary spawns those subprocesses and
 // dispatches tool_use → MCP `tools/call` round-trips. The stub does the same
 // when `script.dispatchMcp` is true — a real MCP client connection over stdio
 // to each configured server, lazy spawn on first use.
@@ -279,7 +280,21 @@ const handleInitialize = (msg) => {
     hookCallbackIds[event] = matchers.flatMap((m) => m.hookCallbackIds ?? []);
   }
   log("CAPTURED hookCallbackIds: " + JSON.stringify(hookCallbackIds));
-  const initResponse = SCRIPT.initResponse ?? defaultInitResponse;
+  // Agent SDK 0.3.336+ sends MCP servers in this request (not on argv) and
+  // ends the session unless the reply says it applied them, as the real
+  // CLI (2.1.326+) does.
+  const initMcpServers = msg.request?.mcpServers;
+  if (initMcpServers && typeof initMcpServers === "object") {
+    MCP_CONFIG.mcpServers = { ...MCP_CONFIG.mcpServers, ...initMcpServers };
+    log(
+      "MCP_CONFIG servers (initialize): " +
+        JSON.stringify(Object.keys(MCP_CONFIG.mcpServers)),
+    );
+  }
+  const initResponse = {
+    ...(SCRIPT.initResponse ?? defaultInitResponse),
+    ...(initMcpServers ? { mcp_servers_applied: true } : {}),
+  };
   send({
     type: "control_response",
     response: {
