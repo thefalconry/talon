@@ -90,6 +90,7 @@ export type BridgeServerHandlers = {
   ): Promise<ClientAttachment>;
   listModels(
     id?: string,
+    role?: string,
   ):
     | { active: string; models: ModelOption[] }
     | Promise<{ active: string; models: ModelOption[] }>;

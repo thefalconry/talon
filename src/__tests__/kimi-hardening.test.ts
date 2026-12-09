@@ -46,6 +46,13 @@ let dir: string;
 let fakeKimi: string;
 
 /**
+ * The fake CLI is a `#!/usr/bin/env node` script spawned directly, which
+ * Windows cannot execute (no shebangs, and Node refuses to spawn a .cmd
+ * shim without a shell). The subprocess suites run on Linux and macOS.
+ */
+const CAN_SPAWN_SCRIPT = process.platform !== "win32";
+
+/**
  * Prints FAKE_KIMI_LINES (a JSON array) to stdout, each followed by a
  * newline unless FAKE_KIMI_NO_TRAILING_NL is set, then exits FAKE_KIMI_EXIT.
  * With FAKE_KIMI_ECHO_LABEL it answers with its run-label env var.
@@ -130,74 +137,85 @@ describe("kimi events — unexpected shapes are normalised, never thrown on", ()
   });
 });
 
-describe("kimi child — a throwing stream handler fails the turn, not the daemon", () => {
-  const spec = (env: Record<string, string>) => ({
-    binary: fakeKimi,
-    cwd: dir,
-    model: "m",
-    env: { ...process.env, ...env },
-  });
-
-  it("rejects the turn with the handler's error", async () => {
-    const child = new KimiChild(
-      "chat-throws",
-      spec({
-        FAKE_KIMI_LINES: JSON.stringify([
-          line({ role: "assistant", content: "hi" }),
-          line({ role: "meta", type: "session.resume_hint", session_id: "s1" }),
-        ]),
-      }),
-    );
-    const boom = new Error("metrics write failed");
-    await expect(
-      child.runTurn("prompt", {
-        onStep: () => {
-          throw boom;
-        },
-      }),
-    ).rejects.toBe(boom);
-  });
-
-  it("rejects when the throwing line is the unterminated last one", async () => {
-    const child = new KimiChild(
-      "chat-flush-throws",
-      spec({
-        FAKE_KIMI_LINES: JSON.stringify([
-          line({ role: "assistant", content: "x" }),
-        ]),
-        FAKE_KIMI_NO_TRAILING_NL: "1",
-      }),
-    );
-    const boom = new Error("flush handler failed");
-    await expect(
-      child.runTurn("prompt", {
-        onStep: () => {
-          throw boom;
-        },
-      }),
-    ).rejects.toBe(boom);
-  });
-
-  it("still resolves a normal turn with its session id and label tag", async () => {
-    const seen: string[] = [];
-    const child = new KimiChild(
-      "chat-ok",
-      spec({
-        FAKE_KIMI_LINES: JSON.stringify([
-          line({ role: "meta", type: "session.resume_hint", session_id: "s2" }),
-        ]),
-        FAKE_KIMI_ECHO_LABEL: "1",
-      }),
-    );
-    const result = await child.runTurn("prompt", {
-      onStep: (e) => {
-        if (e.role === "assistant" && e.content) seen.push(e.content);
-      },
+describe.skipIf(!CAN_SPAWN_SCRIPT)(
+  "kimi child — a throwing stream handler fails the turn, not the daemon",
+  () => {
+    const spec = (env: Record<string, string>) => ({
+      binary: fakeKimi,
+      cwd: dir,
+      model: "m",
+      env: { ...process.env, ...env },
     });
-    expect(result.sessionId).toBe("s2");
-    expect(seen).toEqual(["label=chat-ok"]);
-  });
-});
+
+    it("rejects the turn with the handler's error", async () => {
+      const child = new KimiChild(
+        "chat-throws",
+        spec({
+          FAKE_KIMI_LINES: JSON.stringify([
+            line({ role: "assistant", content: "hi" }),
+            line({
+              role: "meta",
+              type: "session.resume_hint",
+              session_id: "s1",
+            }),
+          ]),
+        }),
+      );
+      const boom = new Error("metrics write failed");
+      await expect(
+        child.runTurn("prompt", {
+          onStep: () => {
+            throw boom;
+          },
+        }),
+      ).rejects.toBe(boom);
+    });
+
+    it("rejects when the throwing line is the unterminated last one", async () => {
+      const child = new KimiChild(
+        "chat-flush-throws",
+        spec({
+          FAKE_KIMI_LINES: JSON.stringify([
+            line({ role: "assistant", content: "x" }),
+          ]),
+          FAKE_KIMI_NO_TRAILING_NL: "1",
+        }),
+      );
+      const boom = new Error("flush handler failed");
+      await expect(
+        child.runTurn("prompt", {
+          onStep: () => {
+            throw boom;
+          },
+        }),
+      ).rejects.toBe(boom);
+    });
+
+    it("still resolves a normal turn with its session id and label tag", async () => {
+      const seen: string[] = [];
+      const child = new KimiChild(
+        "chat-ok",
+        spec({
+          FAKE_KIMI_LINES: JSON.stringify([
+            line({
+              role: "meta",
+              type: "session.resume_hint",
+              session_id: "s2",
+            }),
+          ]),
+          FAKE_KIMI_ECHO_LABEL: "1",
+        }),
+      );
+      const result = await child.runTurn("prompt", {
+        onStep: (e) => {
+          if (e.role === "assistant" && e.content) seen.push(e.content);
+        },
+      });
+      expect(result.sessionId).toBe("s2");
+      expect(seen).toEqual(["label=chat-ok"]);
+    });
+  },
+);
 
 describe("kimi child — pooled children track the spec's session", () => {
   it("drops a stale session id when the chat starts a fresh session", () => {
@@ -245,71 +263,74 @@ describe("kimi argv — the prompt stays out of the log", () => {
   });
 });
 
-describe("kimi one-shot — failures are thrown, not swallowed", () => {
-  const params = (overrides: Record<string, unknown> = {}) => ({
-    prompt: "do the thing",
-    systemPrompt: "system",
-    model: "m",
-    workspace: dir,
-    contextLabel: "cron-job-1",
-    abortController: new AbortController(),
-    appendLog: vi.fn(async () => {}),
-    ...overrides,
-  });
-
-  afterEach(() => {
-    vi.stubEnv("FAKE_KIMI_LINES", "");
-    vi.stubEnv("FAKE_KIMI_EXIT", "");
-    vi.stubEnv("FAKE_KIMI_STDERR", "");
-    vi.stubEnv("FAKE_KIMI_ECHO_LABEL", "");
-  });
-
-  it("throws on a non-zero exit", async () => {
-    vi.stubEnv("KIMI_BINARY", fakeKimi);
-    vi.stubEnv("FAKE_KIMI_EXIT", "3");
-    vi.stubEnv("FAKE_KIMI_STDERR", "provider error");
-    const p = params();
-    await expect(runOneShotAgent(p as never)).rejects.toBeInstanceOf(
-      KimiOneShotError,
-    );
-    expect(p.appendLog).toHaveBeenCalledWith(
-      expect.stringContaining("provider error"),
-    );
-  });
-
-  it("throws when the binary cannot be spawned", async () => {
-    vi.stubEnv("KIMI_BINARY", join(dir, "no-such-kimi"));
-    await expect(runOneShotAgent(params() as never)).rejects.toBeInstanceOf(
-      KimiOneShotError,
-    );
-  });
-
-  it("returns normally on success and tags the process with its label", async () => {
-    vi.stubEnv("KIMI_BINARY", fakeKimi);
-    vi.stubEnv("FAKE_KIMI_ECHO_LABEL", "1");
-    const onAssistantText = vi.fn();
-    await expect(
-      runOneShotAgent(params({ onAssistantText }) as never),
-    ).resolves.toBeUndefined();
-    expect(onAssistantText).toHaveBeenCalledWith("label=cron-job-1");
-  });
-
-  it("does not let a failing log write escape as an unhandled rejection", async () => {
-    vi.stubEnv("KIMI_BINARY", fakeKimi);
-    vi.stubEnv(
-      "FAKE_KIMI_LINES",
-      JSON.stringify([
-        line({ role: "tool", tool_call_id: "t", content: "out" }),
-      ]),
-    );
-    const appendLog = vi.fn(async (text: string) => {
-      if (text.includes("Tool Output")) throw new Error("disk full");
+describe.skipIf(!CAN_SPAWN_SCRIPT)(
+  "kimi one-shot — failures are thrown, not swallowed",
+  () => {
+    const params = (overrides: Record<string, unknown> = {}) => ({
+      prompt: "do the thing",
+      systemPrompt: "system",
+      model: "m",
+      workspace: dir,
+      contextLabel: "cron-job-1",
+      abortController: new AbortController(),
+      appendLog: vi.fn(async () => {}),
+      ...overrides,
     });
-    await expect(
-      runOneShotAgent(params({ appendLog }) as never),
-    ).resolves.toBeUndefined();
-  });
-});
+
+    afterEach(() => {
+      vi.stubEnv("FAKE_KIMI_LINES", "");
+      vi.stubEnv("FAKE_KIMI_EXIT", "");
+      vi.stubEnv("FAKE_KIMI_STDERR", "");
+      vi.stubEnv("FAKE_KIMI_ECHO_LABEL", "");
+    });
+
+    it("throws on a non-zero exit", async () => {
+      vi.stubEnv("KIMI_BINARY", fakeKimi);
+      vi.stubEnv("FAKE_KIMI_EXIT", "3");
+      vi.stubEnv("FAKE_KIMI_STDERR", "provider error");
+      const p = params();
+      await expect(runOneShotAgent(p as never)).rejects.toBeInstanceOf(
+        KimiOneShotError,
+      );
+      expect(p.appendLog).toHaveBeenCalledWith(
+        expect.stringContaining("provider error"),
+      );
+    });
+
+    it("throws when the binary cannot be spawned", async () => {
+      vi.stubEnv("KIMI_BINARY", join(dir, "no-such-kimi"));
+      await expect(runOneShotAgent(params() as never)).rejects.toBeInstanceOf(
+        KimiOneShotError,
+      );
+    });
+
+    it("returns normally on success and tags the process with its label", async () => {
+      vi.stubEnv("KIMI_BINARY", fakeKimi);
+      vi.stubEnv("FAKE_KIMI_ECHO_LABEL", "1");
+      const onAssistantText = vi.fn();
+      await expect(
+        runOneShotAgent(params({ onAssistantText }) as never),
+      ).resolves.toBeUndefined();
+      expect(onAssistantText).toHaveBeenCalledWith("label=cron-job-1");
+    });
+
+    it("does not let a failing log write escape as an unhandled rejection", async () => {
+      vi.stubEnv("KIMI_BINARY", fakeKimi);
+      vi.stubEnv(
+        "FAKE_KIMI_LINES",
+        JSON.stringify([
+          line({ role: "tool", tool_call_id: "t", content: "out" }),
+        ]),
+      );
+      const appendLog = vi.fn(async (text: string) => {
+        if (text.includes("Tool Output")) throw new Error("disk full");
+      });
+      await expect(
+        runOneShotAgent(params({ appendLog }) as never),
+      ).resolves.toBeUndefined();
+    });
+  },
+);
 
 describe("kimi orphan sweep — matches the env tag exactly", () => {
   it("matches only the exact label entry", () => {

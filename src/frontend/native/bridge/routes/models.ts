@@ -19,7 +19,8 @@ export function modelRoutes(
 
     "GET /models": async ({ res, url }) => {
       const id = url.searchParams.get("chatId") ?? undefined;
-      json(res, 200, await h.listModels(id));
+      const role = url.searchParams.get("role") ?? undefined;
+      json(res, 200, await h.listModels(id, role));
     },
     "POST /model": async ({ req, res }) => {
       const body = await readJson(req);
