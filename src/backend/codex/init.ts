@@ -49,6 +49,23 @@ export function getCodexAuthInfo(): CodexAuthInfo | null {
 }
 
 /**
+ * Why Codex has no credential at all, or `undefined` when it has one.
+ * Re-detects on every call (env + a small file read) rather than using the
+ * init-time result, so a `codex login` done while Talon runs is picked up.
+ */
+export function getCodexMissingCredentials(): string | undefined {
+  const cfg = getState().config;
+  const auth = detectCodexAuth({
+    codexApiKey: cfg?.codexApiKey,
+    openaiApiKey: cfg?.openaiApiKey,
+    openaiBaseUrl: cfg?.openaiBaseUrl,
+  });
+  return auth.mode === "none"
+    ? "Codex not signed in — run `codex login` or set CODEX_API_KEY"
+    : undefined;
+}
+
+/**
  * Initialise the Codex backend.
  *
  * Stores config + gateway-port resolver + frontend label. Spawning the

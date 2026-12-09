@@ -329,6 +329,14 @@ export interface UsageTelemetry {
    */
   getAuthFailure?(): string | undefined;
   /**
+   * Why the backend has no credential at all (never signed in, no API
+   * key), or `undefined` when one is present. Distinct from
+   * {@link getAuthFailure}, which is a credential that exists but was
+   * rejected. Synchronous and cheap (a file/env check, no network). The
+   * router does not route work to a backend that reports one.
+   */
+  getMissingCredentials?(): string | undefined;
+  /**
    * Banked one-shot limit resets, where the plan has them. Spending one is
    * irreversible, so this is reachable only from a human-pressed confirm
    * button — never exposed as an agent tool.
