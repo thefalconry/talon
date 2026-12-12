@@ -100,9 +100,17 @@ const getBackendHeadroom = vi.hoisted(() =>
     }> => ({ id, label, headroom: 0, source: "none", fetchedAt: 0 }),
   ),
 );
+const openBreaker = vi.hoisted(() =>
+  vi.fn(
+    (
+      _id: string,
+    ): { reason: string; until: number; limit: boolean } | undefined =>
+      undefined,
+  ),
+);
 vi.mock("../core/engine/backend-router/index.js", () => ({
   chooseBackend,
-  openBreaker: () => undefined,
+  openBreaker,
   getBackendHeadroom,
   recordBackendRunUsage: vi.fn(),
   recordBackendRunFailure: vi.fn(),
@@ -220,6 +228,8 @@ beforeEach(async () => {
   getBackendHeadroom.mockImplementation(async (id, label) =>
     unmeasured(id, label),
   );
+  openBreaker.mockReset();
+  openBreaker.mockReturnValue(undefined);
   initAgents({ execute });
 });
 
@@ -1049,6 +1059,77 @@ describe("spawnAgent headroom guard", () => {
     const outcome = await spawn({ force: true });
     expect(outcome).toMatchObject({ ok: true });
     expect(getBackendHeadroom).not.toHaveBeenCalled();
+    if (outcome.ok) await settled(outcome.agentId);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a spawn pinned to an open breaker, saying what closes it and how to override", async () => {
+    const run = vi.fn<OneShot>(async () => {});
+    await withBackend(run);
+    openBreaker.mockReturnValue({
+      reason: "auth failure: 401 Unauthorized",
+      until: Date.now() + 10 * 60_000,
+      limit: false,
+    });
+
+    const outcome = await spawn();
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.error).toContain("circuit breaker is open");
+    expect(outcome.error).toContain("half-opens on its own");
+    expect(outcome.error).toContain("force: true");
+    expect(outcome.error).toContain("talon backends reset codex");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("re-reads usage for a limit breaker and spawns once the limit has lifted", async () => {
+    const run = vi.fn<OneShot>(async () => {});
+    await withBackend(run);
+    // Open on the first look; the fresh usage read (a lifted limit) closes it.
+    openBreaker
+      .mockReturnValueOnce({
+        reason: "3 consecutive failures: You've hit your weekly limit",
+        until: Date.now() + 24 * 60_000,
+        limit: true,
+      })
+      .mockReturnValue(undefined);
+    getBackendHeadroom.mockResolvedValue(plan("codex", 100));
+
+    const outcome = await spawn();
+    expect(outcome).toMatchObject({ ok: true });
+    expect(getBackendHeadroom).toHaveBeenCalledWith(
+      "codex",
+      "codex",
+      expect.anything(),
+      { force: true },
+    );
+    if (outcome.ok) await settled(outcome.agentId);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("a limit breaker that is still full names the usage re-check", async () => {
+    await withBackend(vi.fn<OneShot>(async () => {}));
+    openBreaker.mockReturnValue({
+      reason: "You've hit your weekly limit",
+      until: Date.now() + 24 * 60_000,
+      limit: true,
+    });
+    const outcome = await spawn();
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain("plan-usage reading");
+  });
+
+  it("force: true spawns through an open breaker", async () => {
+    const run = vi.fn<OneShot>(async () => {});
+    await withBackend(run);
+    openBreaker.mockReturnValue({
+      reason: "still failing after cool-off: You've hit your weekly limit",
+      until: Date.now() + 24 * 60_000,
+      limit: true,
+    });
+
+    const outcome = await spawn({ force: true });
+    expect(outcome).toMatchObject({ ok: true });
     if (outcome.ok) await settled(outcome.agentId);
     expect(run).toHaveBeenCalledOnce();
   });
