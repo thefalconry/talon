@@ -127,7 +127,7 @@ export const agentTools: ToolDefinition[] = [
         .boolean()
         .optional()
         .describe(
-          "Spawn even when the target backend's plan headroom is below the deployment's floor (agents.minHeadroomPct). Default false. Only when the work cannot wait for the reset.",
+          "Spawn even when the target backend's plan headroom is below the deployment's floor (agents.minHeadroomPct), or its circuit breaker is open (a success then closes the breaker). Default false. Only when the work cannot wait for the reset.",
         ),
       chat_id: agentChatId,
     },

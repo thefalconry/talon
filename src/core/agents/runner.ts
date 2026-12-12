@@ -283,6 +283,7 @@ async function resolveSpawnBackend(spec: AgentSpawnSpec): Promise<SpawnTarget> {
 async function spawnHeadroom(
   backendId: string,
   routed: BackendHeadroom | undefined,
+  options?: { force?: boolean },
 ): Promise<BackendHeadroom | null> {
   if (routed && routed.id === backendId) return routed;
   try {
@@ -290,7 +291,9 @@ async function spawnHeadroom(
     const label =
       listAvailableBackends(config).find(({ id }) => id === backendId)?.label ??
       backendId;
-    return await getBackendHeadroom(backendId, label, config);
+    return options
+      ? await getBackendHeadroom(backendId, label, config, options)
+      : await getBackendHeadroom(backendId, label, config);
   } catch {
     return null;
   }
@@ -329,6 +332,48 @@ function headroomRefusal(
     `A sub-agent started now is likely to hit the plan limit and return ` +
     `nothing. Do the work yourself, pick a backend with room (plan_usage ` +
     `shows them), wait for the reset, or pass force: true to spawn anyway.`
+  );
+}
+
+/**
+ * The breaker guard for a spawn pinned to `backendId`: a tool error while
+ * the backend's run breaker is open, else null.
+ *
+ * A breaker a plan limit opened is re-checked against a fresh usage reading
+ * first: a limit lifted early (a paid usage reset) shows as headroom, and
+ * `getBackendHeadroom` closes the breaker on it. `force` lets the spawn
+ * through an open breaker — the run is the probe: a success closes the
+ * breaker, a failure leaves it as it was.
+ */
+async function pinnedBreakerRefusal(
+  backendId: string,
+  force: boolean,
+): Promise<string | null> {
+  let tripped = openBreaker(backendId);
+  if (tripped?.limit) {
+    await spawnHeadroom(backendId, undefined, { force: true });
+    tripped = openBreaker(backendId);
+  }
+  if (!tripped) return null;
+  if (force) {
+    log(
+      "agents",
+      `spawn forced through the open breaker on ${backendId} (${tripped.reason})`,
+    );
+    return null;
+  }
+  const minutes = Math.max(1, Math.ceil((tripped.until - Date.now()) / 60_000));
+  const closes = tripped.limit
+    ? `It closes on its own in ~${minutes}m, or sooner as soon as a ` +
+      `plan-usage reading shows the limit lifted (plan_usage takes a fresh one).`
+    : `It half-opens on its own in ~${minutes}m; the next run there then ` +
+      `closes it on success or re-opens it on failure.`;
+  return (
+    `Backend "${backendId}" is failing right now (${tripped.reason}); its ` +
+    `circuit breaker is open. ${closes} Omit backend= to let routing pick ` +
+    `a healthy one, pass force: true to try this one anyway (a success ` +
+    `closes the breaker), or have the operator run ` +
+    `\`talon backends reset ${backendId}\`.`
   );
 }
 
@@ -443,19 +488,9 @@ export async function spawnAgent(
   }
   // Routing already steers around open breakers; an explicit pin bypasses
   // it, so refuse here rather than burn a run on a backend known to fail.
-  const tripped = spec.backendId ? openBreaker(backendId) : undefined;
-  if (tripped) {
-    const minutes = Math.max(
-      1,
-      Math.ceil((tripped.until - Date.now()) / 60_000),
-    );
-    return {
-      ok: false,
-      error:
-        `Backend "${backendId}" is failing right now (${tripped.reason}); ` +
-        `its circuit breaker is open for another ~${minutes}m. Omit ` +
-        `backend= to let routing pick a healthy one.`,
-    };
+  if (spec.backendId) {
+    const refusal = await pinnedBreakerRefusal(backendId, spec.force === true);
+    if (refusal) return { ok: false, error: refusal };
   }
   const minHeadroomPct = capsHolder.caps.minHeadroomPct;
   if (!spec.force && minHeadroomPct > 0) {

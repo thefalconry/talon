@@ -70,6 +70,11 @@ vi.mock("write-file-atomic", () => ({
 import { Gateway } from "../core/engine/gateway.js";
 import { bus } from "../core/bus/index.js";
 import { taskTable } from "../core/tasks/index.js";
+import {
+  openBreaker,
+  recordBackendRunFailure,
+  resetBackendBreakersForTest,
+} from "../core/engine/backend-router/breaker.js";
 import { gatewayFetch } from "./helpers/gateway-fetch.js";
 
 let gateway: Gateway;
@@ -196,6 +201,47 @@ describe("gateway HTTP server", () => {
         },
       );
       expect(nonIntegerId.status).toBe(400);
+    });
+  });
+
+  describe("backend breakers", () => {
+    it("GET /backends/breakers lists open breakers; POST /backends/reset closes one", async () => {
+      resetBackendBreakersForTest();
+      recordBackendRunFailure("codex", new Error("401 Unauthorized"));
+      const listed = await gatewayFetch(
+        `http://127.0.0.1:${port}/backends/breakers`,
+      );
+      const body = (await listed.json()) as {
+        breakers: Array<{ id: string; reason: string }>;
+      };
+      expect(body.breakers.map((b) => b.id)).toEqual(["codex"]);
+
+      const reset = await gatewayFetch(
+        `http://127.0.0.1:${port}/backends/reset`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: "codex" }),
+        },
+      );
+      expect(await reset.json()).toMatchObject({
+        ok: true,
+        id: "codex",
+        wasOpen: true,
+      });
+      expect(openBreaker("codex")).toBeUndefined();
+    });
+
+    it("POST /backends/reset rejects a missing id", async () => {
+      const resp = await gatewayFetch(
+        `http://127.0.0.1:${port}/backends/reset`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(resp.status).toBe(400);
     });
   });
 
