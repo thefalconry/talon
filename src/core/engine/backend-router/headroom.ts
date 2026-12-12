@@ -31,6 +31,15 @@
  * `plan_usage` tool all ask, and a plan lookup can be a subprocess spawn. A
  * failed refresh keeps the last good value and flags it `stale` rather than
  * pretending the backend emptied.
+ *
+ * A kept value can outlive its own windows. A backend's telemetry serves
+ * its last good reading while its endpoint fails (claude-2's usage endpoint
+ * answering 401 in Dec 2026), so at 21:50 the router still saw "5h 86%
+ * used, resets 21:00" and refused spawns on it. A window whose `resetsAt`
+ * has passed has rolled over: it is read as 0% used (`lapsed`), and the
+ * reading is flagged `stale`, until a fresh one replaces it. This is applied
+ * on every read, like the breaker, because it depends on the clock, not on
+ * when the value was cached.
  */
 
 import type { Backend, PlanUsage } from "../../agent-runtime/capabilities.js";
@@ -394,7 +403,7 @@ export async function getBackendHeadroom(
   const now = options?.now ?? Date.now();
   const cached = cache.get(id);
   if (!options?.force && cached && now - cached.cachedAt < HEADROOM_CACHE_MS) {
-    return withBreaker(cached.value, now);
+    return withBreaker(withLapsedWindows(cached.value, now), now);
   }
 
   let value: BackendHeadroom;
@@ -415,7 +424,47 @@ export async function getBackendHeadroom(
       : unknownHeadroom(id, label, now);
   }
   cache.set(id, { value, cachedAt: now });
-  return withBreaker(value, now);
+  return withBreaker(withLapsedWindows(value, now), now);
+}
+
+/** Whether a window's stated reset time has passed at `now`. */
+function hasLapsed(window: Window, now: number): boolean {
+  if (!window.resetsAt) return false;
+  const at = Date.parse(window.resetsAt);
+  return Number.isFinite(at) && at <= now;
+}
+
+/**
+ * A plan reading with every window whose reset has passed read as 0% used
+ * and marked `lapsed`; the reading itself when none has.
+ */
+export function lapsePlanWindows(usage: PlanUsage, now: number): PlanUsage {
+  if (!usage.windows.some((w) => hasLapsed(w, now))) return usage;
+  return {
+    ...usage,
+    windows: usage.windows.map((w) =>
+      hasLapsed(w, now) ? { ...w, percent: 0, lapsed: true } : w,
+    ),
+  };
+}
+
+/**
+ * Overlay the clock on a plan reading: windows that have reset since the
+ * read count as empty, and the figure is flagged stale so renderers say it
+ * is waiting on a fresh read. A reading already marked unavailable (a
+ * rejected login) stays as it is.
+ */
+function withLapsedWindows(
+  value: BackendHeadroom,
+  now: number,
+): BackendHeadroom {
+  if (value.source !== "plan" || !value.plan || value.unavailable) {
+    return value;
+  }
+  const plan = lapsePlanWindows(value.plan, now);
+  if (plan === value.plan) return value;
+  const fresh = headroomFromPlan(value.id, value.label, plan, value.model);
+  return fresh ? { ...fresh, stale: true } : value;
 }
 
 /** Mark a reading unusable: zero headroom, limiting window pinned at 100%. */

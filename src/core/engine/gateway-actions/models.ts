@@ -41,9 +41,10 @@ function usageLines(entry: BackendUsageSnapshot): string[] {
   }
   return [
     `${head}${entry.plan.plan ? ` · ${entry.plan.plan}` : ""}`,
-    ...entry.plan.windows.map(
-      (w) =>
-        `    ${w.label}: ${w.percent}% used${w.resetsAt ? `, resets ${w.resetsAt}` : ""}`,
+    ...entry.plan.windows.map((w) =>
+      w.lapsed
+        ? `    ${w.label}: reset at ${w.resetsAt} — counted as 0% used until a fresh reading`
+        : `    ${w.label}: ${w.percent}% used${w.resetsAt ? `, resets ${w.resetsAt}` : ""}`,
     ),
   ];
 }
