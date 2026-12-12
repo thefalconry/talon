@@ -38,6 +38,11 @@ type ErrorReason =
 const USAGE_LIMIT_RE =
   /you['’]ve hit your .{0,40}limit|you['’]re out of extra usage|claude ai usage limit reached|usage limit reached/i;
 
+/** Whether an error message is a subscription usage limit (see above). */
+export function isUsageLimitMessage(message: string): boolean {
+  return USAGE_LIMIT_RE.test(message);
+}
+
 /**
  * A provider refused the content itself: Azure's `content_filter` code and
  * "content management policy", OpenAI's "flagged by our safety system" and
