@@ -91,7 +91,12 @@ import { startWatchdog, type WatchdogHandle } from "./watchdog.js";
 import * as agentsRepo from "../../storage/agents/repo.js";
 import type { PersistedAgent } from "../../storage/agents/repo.js";
 import { agentRegistry } from "./registry.js";
-import { closeScratch, openScratch, scratchEnv } from "./scratch.js";
+import {
+  closeScratch,
+  keepScratchAlive,
+  openScratch,
+  scratchEnv,
+} from "./scratch.js";
 import type {
   AgentCaps,
   AgentParent,
@@ -792,8 +797,10 @@ async function runAgent(
   task.start();
 
   let settled: AgentRecord | null = null;
+  let stopScratchKeepAlive: (() => void) | undefined;
   try {
     const scratchDir = await openScratch(id);
+    if (scratchDir) stopScratchKeepAlive = keepScratchAlive(id);
     const params = await buildRunParams(
       record,
       spec,
@@ -889,6 +896,7 @@ async function runAgent(
       settled = settleFailure(id, task, err, trail.snapshot(), watch.stalled);
     }
   } finally {
+    stopScratchKeepAlive?.();
     windDown.cancel();
     watchdog.stop();
     closeTrail(id);
