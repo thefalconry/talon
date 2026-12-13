@@ -86,6 +86,18 @@ describe("respawn handoff ordering", () => {
     expect(killSpy).toHaveBeenCalledWith(process.pid, "SIGTERM");
   });
 
+  it("leaves a container's restart to its supervisor", async () => {
+    vi.stubEnv("TALON_SUPERVISED", "1");
+    const { respawnSelf, spawnSuccessor, SUPERVISED_RESTART_EXIT } =
+      await import("../core/daemon/respawn.js");
+
+    expect(spawnSuccessor()).toBe(0);
+    respawnSelf("native /restart");
+    expect(spawnSuccessor()).toBe(SUPERVISED_RESTART_EXIT);
+    expect(spawnMock).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
   it("spawns the successor only once shutdown calls spawnSuccessor", async () => {
     const { respawnSelf, spawnSuccessor } =
       await import("../core/daemon/respawn.js");

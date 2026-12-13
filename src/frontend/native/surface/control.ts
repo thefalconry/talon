@@ -8,6 +8,7 @@ import { isBunRuntime } from "../../../util/runtime.js";
 import { logError } from "../../../util/log.js";
 import { PKG_ROOT } from "../../../cli/context.js";
 import { forceDream } from "../../../core/background/dream/index.js";
+import { isSupervised, respawnSelf } from "../../../core/daemon/respawn.js";
 
 /**
  * Restart the daemon by spawning a detached `talon restart` — the same
@@ -53,7 +54,12 @@ export async function control(
 ): Promise<{ ok: boolean; message: string }> {
   switch (action) {
     case "restart":
-      spawnDaemonRestart();
+      // In a container the supervisor restarts Talon; a detached
+      // `talon restart` would die with the container's main process.
+      // The short delay lets this answer reach the app first.
+      if (isSupervised())
+        setTimeout(() => respawnSelf("native /restart"), 250).unref?.();
+      else spawnDaemonRestart();
       return {
         ok: true,
         message: "Restarting Talon — back online in a few seconds.",

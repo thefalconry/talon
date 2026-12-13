@@ -152,6 +152,16 @@ exists, and never moves or deletes the old directories. The log line reads
 that fails is retried on the next boot. The same happens outside Docker when
 you change `TALON_HOME`.
 
+## Restarting from a chat
+
+`/restart` (and the app's **Restart Talon**) restarts Talon inside the
+container: the image's entrypoint runs it under a small supervisor
+(`docker/supervise.sh`) that starts it again when it asks to be
+restarted, so the container itself keeps running and its restart policy
+doesn't come into it. `/update dev` restarts the same way. Set
+`TALON_SUPERVISE=0` to run Talon as the container's only process, as
+older images did; `/restart` then relies on `restart: unless-stopped`.
+
 ## Updating from a chat
 
 `/update latest` (Telegram, Discord or the app) moves the container to the

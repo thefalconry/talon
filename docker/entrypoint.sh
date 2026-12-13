@@ -59,4 +59,9 @@ done
 # First boot only: turn TALON_* env vars into ~/.talon/config.json.
 "${TALON_RUNTIME:-bun}" /app/docker/seed-config.mjs
 
-exec "$@"
+# Talon restarts itself (/restart, /update) by exiting 75; the supervisor
+# starts it again in place. TALON_SUPERVISE=0 runs it bare, as before.
+if [ "${TALON_SUPERVISE:-1}" = "0" ]; then
+  exec "$@"
+fi
+exec /app/docker/supervise.sh "$@"

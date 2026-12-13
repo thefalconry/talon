@@ -127,6 +127,19 @@ export function respawnSelf(reason: string): void {
   process.kill(process.pid, "SIGTERM");
 }
 
+/**
+ * The exit code that asks the container's supervisor (docker/supervise.sh)
+ * to start Talon again. In a container Talon is the main process: a
+ * successor spawned beside it dies with the container the moment it
+ * exits, so the restart is the supervisor's to do instead.
+ */
+export const SUPERVISED_RESTART_EXIT = 75;
+
+/** Running under docker/supervise.sh, which restarts on SUPERVISED_RESTART_EXIT. */
+export function isSupervised(): boolean {
+  return process.env.TALON_SUPERVISED === "1";
+}
+
 /** True when a `/restart` or `/update` armed a handoff. */
 export function respawnRequested(): boolean {
   return pendingReason !== null;
@@ -173,11 +186,20 @@ function spawnHandoffWatcher(
  *
  * Never throws: a failed handoff must not prevent this process from
  * exiting. The watcher is the safety net, not an external supervisor.
+ * Returns the code to exit with: SUPERVISED_RESTART_EXIT when a
+ * supervisor does the restart, else 0.
  */
-export function spawnSuccessor(spawnFn: SpawnFn = spawn): void {
-  if (pendingReason === null) return;
+export function spawnSuccessor(spawnFn: SpawnFn = spawn): number {
+  if (pendingReason === null) return 0;
   const reason = pendingReason;
   pendingReason = null;
+  if (isSupervised()) {
+    log(
+      "shutdown",
+      `Leaving the restart to the container's supervisor — ${reason}`,
+    );
+    return SUPERVISED_RESTART_EXIT;
+  }
 
   // One fd for both streams, shared with the watcher: the successor's
   // boot output and the watcher's verdict land in the same file, in
@@ -201,4 +223,5 @@ export function spawnSuccessor(spawnFn: SpawnFn = spawn): void {
   } catch (err) {
     logError("shutdown", `Respawn failed (${reason}) — see respawn.log`, err);
   }
+  return 0;
 }

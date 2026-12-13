@@ -70,9 +70,11 @@ class TrueNasClient {
       } catch {
         return;
       }
-      if (typeof reply.id !== "number") return;
-      this.pending.get(reply.id)?.(reply);
-      this.pending.delete(reply.id);
+      const id = reply.id;
+      if (!Number.isInteger(id) || !this.pending.has(id as number)) return;
+      const settle = this.pending.get(id as number);
+      this.pending.delete(id as number);
+      if (typeof settle === "function") settle(reply);
     });
     ws.on("close", () => {
       for (const settle of this.pending.values())

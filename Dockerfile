@@ -120,7 +120,7 @@ COPY --chown=1000:1000 src/ src/
 COPY --chown=1000:1000 prompts/ prompts/
 COPY --chown=1000:1000 bin/ bin/
 # Entrypoint + first-boot config seeding (TALON_* env → config.json).
-COPY --chown=1000:1000 --chmod=0755 docker/entrypoint.sh docker/seed-config.mjs docker/
+COPY --chown=1000:1000 --chmod=0755 docker/entrypoint.sh docker/supervise.sh docker/seed-config.mjs docker/
 
 # `talon doctor`, `talon login claude`, and the interactive
 # `claude auth login` bootstrap documented in docker-compose.yml all want
