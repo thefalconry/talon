@@ -12,6 +12,7 @@ import { modelRoutes } from "./models.js";
 import { daemonRoutes } from "./daemon.js";
 import { meshRoutes } from "./mesh.js";
 import { authRoutes } from "./auth.js";
+import { whatsAppRoutes } from "./whatsapp.js";
 
 export function buildRoutes(host: RouteHost): BridgeRoutes {
   return {
@@ -22,5 +23,6 @@ export function buildRoutes(host: RouteHost): BridgeRoutes {
     ...daemonRoutes(host),
     ...meshRoutes(host),
     ...authRoutes(host),
+    ...whatsAppRoutes(host),
   };
 }

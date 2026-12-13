@@ -20,6 +20,9 @@ import type {
   LoginFinishWire,
   LoginStartWire,
   LoginStatusWire,
+  WhatsAppPairFinishWire,
+  WhatsAppPairStartWire,
+  WhatsAppStatusWire,
   MemoryWhyWire,
   ModelOption,
   PluginItem,
@@ -135,6 +138,13 @@ export type BridgeServerHandlers = {
   /** Pass on Claude's code, if any, and wait for the sign-in to end. */
   finishLogin(provider: string, code?: string): Promise<LoginFinishWire>;
   cancelLogin(provider: string): { ok: boolean };
+  /** Whether WhatsApp runs here, is linked, and is waiting on a scan. */
+  whatsAppStatus(): WhatsAppStatusWire;
+  /** Start (or show the running) pairing attempt's QR. */
+  startWhatsAppPairing(): Promise<WhatsAppPairStartWire>;
+  /** Wait for the running attempt to end. */
+  finishWhatsAppPairing(): Promise<WhatsAppPairFinishWire>;
+  cancelWhatsAppPairing(): { ok: boolean };
   /** The slash commands `/send` answers itself, for client autocomplete. */
   listCommands(): ClientCommand[];
   /** Newest daemon log entries (for the client's log viewer). */

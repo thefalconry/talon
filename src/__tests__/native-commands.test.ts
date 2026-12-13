@@ -31,7 +31,10 @@ vi.mock("../util/log.js", () => ({
   logDebug: vi.fn(),
 }));
 
-vi.mock("../core/engine/dispatcher.js", () => ({ execute: vi.fn() }));
+vi.mock("../core/engine/dispatcher.js", () => ({
+  execute: vi.fn(),
+  getActiveCount: () => 0,
+}));
 
 vi.mock("../core/engine/backend-controller/index.js", () => ({
   getBackendForChat: vi.fn(() => null),
@@ -47,6 +50,12 @@ vi.mock("../core/engine/backend-controller/index.js", () => ({
 }));
 
 vi.mock("../core/daemon/respawn.js", () => ({ respawnSelf: vi.fn() }));
+
+const updateToLatest = vi.fn();
+vi.mock("../core/update/latest.js", async (orig) => ({
+  ...(await orig<typeof import("../core/update/latest.js")>()),
+  updateToLatest: (...args: unknown[]) => updateToLatest(...args),
+}));
 
 const SNAPSHOT_ID = "20260930T120000Z-abc123";
 const scratchHome = mkdtempSync(join(tmpdir(), "talon-native-cmd-"));
@@ -306,5 +315,77 @@ describe("/backup restore", () => {
   it("shows a snapshot's manifest", async () => {
     const chatId = await send(`/backup show ${SNAPSHOT_ID}`, OPERATOR);
     expect(replies(chatId).join("\n")).toContain("before the rewrite");
+  });
+});
+
+describe("/admin", () => {
+  it("lists its subcommands", async () => {
+    const chatId = await send("/admin", OPERATOR);
+    expect(replies(chatId)[0]).toContain("/admin subcommands");
+  });
+
+  it("reports stats", async () => {
+    const chatId = await send("/admin stats", OPERATOR);
+    expect(replies(chatId)[0]).toMatch(/Talon Stats[\s\S]*Uptime/);
+  });
+
+  it("resets a native chat the way its own /reset does", async () => {
+    const target = handlers.createChat();
+    const chatId = await send(`/admin kill ${target.id}`, OPERATOR);
+    expect(replies(chatId)).toContain(`Session ${target.id} reset.`);
+    expect(
+      harness
+        .eventsOf("message")
+        .some(
+          (e) =>
+            e.chatId === target.id && e.message.text.includes("Session reset"),
+        ),
+    ).toBe(true);
+  });
+
+  it("is operator-only", async () => {
+    const chatId = await send("/admin stats", CLIENT_ONLY);
+    expect(replies(chatId)).toEqual([
+      expect.stringContaining("Not authorized"),
+    ]);
+  });
+});
+
+describe("/whatsapp", () => {
+  it("says when WhatsApp isn't enabled", async () => {
+    const chatId = await send("/whatsapp", OPERATOR);
+    expect(replies(chatId)[0]).toContain("isn't enabled");
+  });
+});
+
+describe("/update", () => {
+  it("explains dev updates off a checkout and points at latest", async () => {
+    const chatId = await send("/update", OPERATOR);
+    expect(replies(chatId)[0]).toContain("`/update latest`");
+    expect(updateToLatest).not.toHaveBeenCalled();
+  });
+
+  it("runs latest and restarts when it asks to", async () => {
+    updateToLatest.mockImplementationOnce(async (_c, _f, hooks) => {
+      await hooks.say("Installing");
+      hooks.beforeRestart();
+      return "restart";
+    });
+    const chatId = await send("/update latest force", OPERATOR);
+    await vi.waitFor(() => expect(respawnSelf).toHaveBeenCalled());
+    expect(updateToLatest).toHaveBeenCalledWith(
+      harness.runtime.config,
+      true,
+      expect.anything(),
+    );
+    expect(replies(chatId)).toEqual(["Installing"]);
+    expect(respawnSelf).toHaveBeenCalledWith("native /update latest");
+  });
+
+  it("leaves the restart to TrueNAS or Docker on a hand-off", async () => {
+    updateToLatest.mockResolvedValueOnce("handoff");
+    await send("/update latest", OPERATOR);
+    expect(updateToLatest).toHaveBeenCalled();
+    expect(respawnSelf).not.toHaveBeenCalled();
   });
 });

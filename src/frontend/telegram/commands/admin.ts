@@ -1,12 +1,12 @@
 /**
  * Admin + maintenance commands — /admin, /metrics, /doctor, /dream,
- * /restart, /update — plus the unknown-command "did you mean…?" suggester.
+ * /restart, /update [dev|latest] — plus the unknown-command "did you mean…?" suggester.
  *
  * Most commands here gate on the configured admin user id via
  * `isAuthorizedAdmin`.
  */
 
-import type { Bot } from "grammy";
+import type { Bot, Context } from "grammy";
 import type { TalonConfig } from "../../../core/config/index.js";
 import { respawnSelf } from "../../../core/daemon/respawn.js";
 import { isStaleCommand } from "../polling/stale-command.js";
@@ -14,8 +14,12 @@ import {
   describeCheckpoint,
   getRepoRoot,
   runSelfUpdate,
-  wantsForce,
 } from "../../../core/update/self-update.js";
+import {
+  parseUpdateArgs,
+  updateToLatest,
+} from "../../../core/update/latest.js";
+import { armProvisionReport } from "../../../core/plugin/provision-journal.js";
 import { forceDream } from "../../../core/background/dream/index.js";
 import { escapeHtml } from "../formatting.js";
 import { closestMatch } from "../../../native/strsim.js";
@@ -171,16 +175,111 @@ function registerRestartCommand(bot: Bot): void {
   });
 }
 
-// /update [force] — pull latest, reinstall, run setup, restart. Refused
-// when the pre-update checkpoint fails unless "force" is given. Only wired
-// up for developer builds running from a git checkout; packaged
-// binaries have no source tree (getRepoRoot() === null) so the
-// command stays absent entirely.
-function registerUpdateCommand(
+// /update [dev|latest] [force]. `dev` (the default) pulls latest, reinstalls,
+// runs setup and restarts a developer build in a git checkout — refused
+// when the pre-update checkpoint fails unless "force" is given. `latest`
+// moves any install to the newest release (core/update/latest.ts).
+function runDevUpdate(
   bot: Bot,
+  ctx: Context,
   config: TalonConfig,
-  updateRepoRoot: string,
+  repoRoot: string,
+  force: boolean,
+): Promise<void> {
+  const chatId = ctx.chat!.id;
+  const remote = config.update?.remote ?? "origin";
+  const branch = config.update?.branch ?? "main";
+  return ctx
+    .reply(
+      `⏳ Updating from <code>${escapeHtml(remote)}/${escapeHtml(branch)}</code>` +
+        (force ? " (forced: a failed checkpoint will not stop it)" : "") +
+        "…",
+      { parse_mode: "HTML" },
+    )
+    .then((sent) => {
+      const edit = (text: string) =>
+        bot.api
+          .editMessageText(chatId, sent.message_id, text, {
+            parse_mode: "HTML",
+          })
+          .catch(() => {});
+      // Fire-and-forget so grammY keeps processing other updates.
+      runSelfUpdate({
+        remote,
+        branch,
+        setup: config.update?.setup,
+        repoRoot,
+        force,
+      })
+        .then((res) => reportDevUpdate(res, edit, String(chatId)))
+        .catch(async (err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          await edit(`⚠️ Update crashed: ${escapeHtml(msg)}`);
+        });
+    });
+}
+
+async function reportDevUpdate(
+  res: Awaited<ReturnType<typeof runSelfUpdate>>,
+  edit: (text: string) => Promise<unknown>,
+  chatId: string,
+): Promise<void> {
+  if (res.checkpointRefused) {
+    await edit(
+      `🛑 Update refused: ${escapeHtml(res.error ?? "the pre-update checkpoint failed")}\n\n` +
+        `Send <code>/update dev force</code> to update without a checkpoint.`,
+    );
+    return;
+  }
+  const note = res.checkpoint
+    ? `\n${escapeHtml(describeCheckpoint(res.checkpoint))}`
+    : "";
+  if (!res.ok) {
+    const tail = res.steps[res.steps.length - 1]?.output ?? "";
+    await edit(
+      `⚠️ Update failed: ${escapeHtml(res.error ?? "unknown error")}` +
+        note +
+        (tail ? `\n\n<pre>${escapeHtml(tail.slice(-1500))}</pre>` : ""),
+    );
+    return;
+  }
+  if (!res.changed) {
+    await edit(
+      `✅ Already up to date at <code>${escapeHtml(res.before ?? "?")}</code> — no restart needed.`,
+    );
+    return;
+  }
+  await edit(
+    `✅ Updated <code>${escapeHtml(res.before ?? "?")}</code> → <code>${escapeHtml(res.after ?? "?")}</code>.${note}\n♻️ Restarting…`,
+  );
+  // The successor documents any provisioning changes (plugin
+  // runtime upgrades, migrations) back to this chat once it's up.
+  armProvisionReport("telegram", chatId);
+  respawnSelf("telegram /update");
+}
+
+function runLatestUpdate(
+  ctx: Context,
+  config: TalonConfig,
+  force: boolean,
 ): void {
+  const chatId = String(ctx.chat!.id);
+  void updateToLatest(config, force, {
+    say: async (text) => {
+      await ctx.reply(text).catch(() => {});
+    },
+    beforeRestart: () => armProvisionReport("telegram", chatId),
+  })
+    .then((outcome) => {
+      if (outcome === "restart") respawnSelf("telegram /update latest");
+    })
+    .catch(async (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      await ctx.reply(`⚠️ Update failed: ${msg}`).catch(() => {});
+    });
+}
+
+function registerUpdateCommand(bot: Bot, config: TalonConfig): void {
   bot.command("update", async (ctx) => {
     if (!isAuthorizedAdmin(ctx)) {
       await ctx.reply("Not authorized.");
@@ -188,70 +287,18 @@ function registerUpdateCommand(
     }
     // Same redelivery hazard as /restart — it also ends the process.
     if (isStaleCommand(ctx.message?.date, "/update")) return;
-    const remote = config.update?.remote ?? "origin";
-    const branch = config.update?.branch ?? "main";
-    const force = wantsForce(typeof ctx.match === "string" ? ctx.match : "");
-    const sent = await ctx.reply(
-      `⏳ Updating from <code>${escapeHtml(remote)}/${escapeHtml(branch)}</code>` +
-        (force ? " (forced: a failed checkpoint will not stop it)" : "") +
-        "…",
-      { parse_mode: "HTML" },
+    const { target, force } = parseUpdateArgs(
+      typeof ctx.match === "string" ? ctx.match : "",
     );
-    const edit = (text: string) =>
-      bot.api
-        .editMessageText(ctx.chat.id, sent.message_id, text, {
-          parse_mode: "HTML",
-        })
-        .catch(() => {});
-
-    // Fire-and-forget so grammY keeps processing other updates.
-    runSelfUpdate({
-      remote,
-      branch,
-      setup: config.update?.setup,
-      repoRoot: updateRepoRoot,
-      force,
-    })
-      .then(async (res) => {
-        if (res.checkpointRefused) {
-          await edit(
-            `🛑 Update refused: ${escapeHtml(res.error ?? "the pre-update checkpoint failed")}\n\n` +
-              `Send <code>/update force</code> to update without a checkpoint.`,
-          );
-          return;
-        }
-        const note = res.checkpoint
-          ? `\n${escapeHtml(describeCheckpoint(res.checkpoint))}`
-          : "";
-        if (!res.ok) {
-          const tail = res.steps[res.steps.length - 1]?.output ?? "";
-          await edit(
-            `⚠️ Update failed: ${escapeHtml(res.error ?? "unknown error")}` +
-              note +
-              (tail ? `\n\n<pre>${escapeHtml(tail.slice(-1500))}</pre>` : ""),
-          );
-          return;
-        }
-        if (!res.changed) {
-          await edit(
-            `✅ Already up to date at <code>${escapeHtml(res.before ?? "?")}</code> — no restart needed.`,
-          );
-          return;
-        }
-        await edit(
-          `✅ Updated <code>${escapeHtml(res.before ?? "?")}</code> → <code>${escapeHtml(res.after ?? "?")}</code>.${note}\n♻️ Restarting…`,
-        );
-        // The successor documents any provisioning changes (plugin
-        // runtime upgrades, migrations) back to this chat once it's up.
-        const { armProvisionReport } =
-          await import("../../../core/plugin/provision-journal.js");
-        armProvisionReport("telegram", String(ctx.chat.id));
-        respawnSelf("telegram /update");
-      })
-      .catch(async (err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        await edit(`⚠️ Update crashed: ${escapeHtml(msg)}`);
-      });
+    if (target === "latest") return runLatestUpdate(ctx, config, force);
+    const repoRoot = config.devBuild ? getRepoRoot() : null;
+    if (!repoRoot) {
+      await ctx.reply(
+        "/update dev only works on a developer build running from a git checkout. /update latest moves this Talon to the newest release.",
+      );
+      return;
+    }
+    await runDevUpdate(bot, ctx, config, repoRoot, force);
   });
 }
 
@@ -260,8 +307,8 @@ function registerUpdateCommand(
 // only reaches this when nothing above matched. Only bare commands
 // are intercepted — a close miss gets a suggestion, anything else
 // keeps flowing to the agent as a normal message.
-function registerUnknownCommandSuggester(bot: Bot, config: TalonConfig): void {
-  const commandNames = telegramCommandMenu(config).map((c) => c.command);
+function registerUnknownCommandSuggester(bot: Bot): void {
+  const commandNames = telegramCommandMenu().map((c) => c.command);
   bot.on("message::bot_command", async (ctx, next) => {
     const typed = /^\/([a-zA-Z0-9_]+)(?:@(\w+))?\s*$/.exec(ctx.msg.text ?? "");
     if (!typed) return next();
@@ -287,7 +334,6 @@ export function registerAdminCommands(bot: Bot, deps: RegisterDeps): void {
   registerDoctorCommand(bot, config);
   registerDreamCommand(bot);
   registerRestartCommand(bot);
-  const updateRepoRoot = config.devBuild ? getRepoRoot() : null;
-  if (updateRepoRoot) registerUpdateCommand(bot, config, updateRepoRoot);
-  registerUnknownCommandSuggester(bot, config);
+  registerUpdateCommand(bot, config);
+  registerUnknownCommandSuggester(bot);
 }

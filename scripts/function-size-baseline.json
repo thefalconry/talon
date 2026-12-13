@@ -78,12 +78,6 @@
     "cx": 20
   },
   {
-    "file": "src/frontend/discord/admin.ts",
-    "name": "handleAdminSubcommand",
-    "lines": 156,
-    "cx": 28
-  },
-  {
     "file": "src/frontend/telegram/commands/info.ts",
     "name": "registerInfoCommands",
     "lines": 161,

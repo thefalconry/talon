@@ -161,7 +161,7 @@ export function createTelegramFrontend(
       registerCallbacks(bot, config, gateway);
 
       await bot.api.deleteMyCommands();
-      await bot.api.setMyCommands(telegramCommandMenu(config));
+      await bot.api.setMyCommands(telegramCommandMenu());
       log("commands", "Registered bot commands with Telegram");
 
       const apiId = config.apiId ?? 0;

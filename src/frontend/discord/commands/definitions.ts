@@ -15,7 +15,6 @@
 import { type Client, REST, Routes, SlashCommandBuilder } from "discord.js";
 import type { TalonConfig } from "../../../core/config/index.js";
 import { log, logError, logWarn } from "../../../util/log.js";
-import { getRepoRoot } from "../../../core/update/self-update.js";
 
 /** /secret — one-time paste link for a password (admin, DMs). */
 function secretCommand(): unknown {
@@ -71,7 +70,7 @@ function backupCommand(): unknown {
     .toJSON();
 }
 
-function buildCommandDefinitions(devBuild = false): unknown[] {
+function buildCommandDefinitions(): unknown[] {
   return [
     new SlashCommandBuilder()
       .setName("start")
@@ -168,24 +167,28 @@ function buildCommandDefinitions(devBuild = false): unknown[] {
       .setName("mesh")
       .setDescription("Ping and list mesh devices")
       .toJSON(),
-    // /update only exists on developer builds running from a git checkout —
-    // a packaged binary has no source tree to pull into, so the command is
-    // never registered there (same gate as the Telegram handler).
-    ...(devBuild && getRepoRoot()
-      ? [
-          new SlashCommandBuilder()
-            .setName("update")
-            .setDescription("Pull latest, reinstall, restart (admin)")
-            .addBooleanOption((o) =>
-              o
-                .setName("force")
-                .setDescription(
-                  "Update even if the pre-update checkpoint fails",
-                ),
-            )
-            .toJSON(),
-        ]
-      : []),
+    new SlashCommandBuilder()
+      .setName("update")
+      .setDescription(
+        "Update to the newest release, or pull a dev checkout (admin)",
+      )
+      .addStringOption((o) =>
+        o
+          .setName("target")
+          .setDescription(
+            "dev (default): pull this git checkout; latest: newest release",
+          )
+          .addChoices(
+            { name: "dev", value: "dev" },
+            { name: "latest", value: "latest" },
+          ),
+      )
+      .addBooleanOption((o) =>
+        o
+          .setName("force")
+          .setDescription("Update even if the pre-update checkpoint fails"),
+      )
+      .toJSON(),
     backupCommand(),
     secretCommand(),
     new SlashCommandBuilder()
@@ -219,7 +222,7 @@ export async function registerCommandsForGuilds(
 ): Promise<void> {
   const dc = config.discord!;
   const rest = new REST({ version: "10" }).setToken(dc.botToken);
-  const definitions = buildCommandDefinitions(config.devBuild);
+  const definitions = buildCommandDefinitions();
 
   // Step 1: clear or set global commands depending on DM setting.
   try {

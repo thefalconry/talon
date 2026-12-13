@@ -1072,10 +1072,12 @@ const configSchema = z.object({
   devBuild: z.boolean().default(false),
 
   /**
-   * Self-update settings for the `/update` command. Only takes effect
-   * when `devBuild` is true AND the process runs from a git checkout.
-   * Pulls `remote/branch` (fast-forward only), reinstalls deps, runs
-   * any `setup` commands, then restarts.
+   * Settings for `/update`. `/update dev` (and bare `/update`) only works
+   * when `devBuild` is true AND the process runs from a git checkout: it
+   * pulls `remote/branch` (fast-forward only), reinstalls deps, runs any
+   * `setup` commands, then restarts. `/update latest` moves any install
+   * to the newest release; `truenas` lets a TrueNAS SCALE app redeploy
+   * itself with the new image.
    */
   update: z
     .object({
@@ -1083,6 +1085,20 @@ const configSchema = z.object({
       branch: z.string().min(1).default("main"),
       /** Extra shell commands run in the repo root after `npm install`. */
       setup: z.array(z.string()).optional(),
+      truenas: z
+        .object({
+          /** The TrueNAS web address, e.g. "https://truenas.lan". */
+          url: z.string().min(1),
+          /** An API key for a user that may manage apps. */
+          apiKey: z.string().min(1),
+          /** The key's user (default "truenas_admin"). */
+          username: z.string().min(1).optional(),
+          /** The app's name in Apps (default "talon"). */
+          app: z.string().min(1).optional(),
+          /** Check the TLS certificate (default true). */
+          verifyTls: z.boolean().optional(),
+        })
+        .optional(),
     })
     .optional(),
 

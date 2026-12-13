@@ -35,6 +35,8 @@ import {
   describeCheckpoint,
 } from "../../../core/update/self-update.js";
 import { reply } from "./interaction.js";
+import { updateToLatest } from "../../../core/update/latest.js";
+import { armProvisionReport } from "../../../core/plugin/provision-journal.js";
 
 export async function handleRestart(
   i: ChatInputCommandInteraction,
@@ -153,11 +155,40 @@ export async function handleDream(
     });
 }
 
+/** `/update target:latest` — any install to the newest release. */
+async function updateLatest(
+  i: ChatInputCommandInteraction,
+  config: TalonConfig,
+  force: boolean,
+): Promise<void> {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const say = async (text: string) => {
+    await i
+      .followUp({
+        content: safeSlice(text, DISCORD_MAX_TEXT),
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => {});
+  };
+  void updateToLatest(config, force, {
+    say,
+    beforeRestart: () => armProvisionReport("discord", String(i.channelId)),
+  })
+    .then((outcome) => {
+      if (outcome === "restart") respawnSelf("discord /update latest");
+    })
+    .catch((err: unknown) =>
+      say(
+        `⚠️ Update failed: ${err instanceof Error ? err.message : String(err)}`,
+      ),
+    );
+}
+
 /**
- * /update [force] — pull, reinstall, run setup, restart. Refused when the
- * pre-update checkpoint fails unless `force` is set. Only reachable on developer
- * builds running from a git checkout; the command is not registered at all
- * otherwise (see buildCommandDefinitions).
+ * /update [target] [force]. `dev` (the default) pulls, reinstalls, runs
+ * setup and restarts a developer build in a git checkout — refused when
+ * the pre-update checkpoint fails unless `force` is set. `latest` moves
+ * any install to the newest release.
  */
 export async function handleUpdate(
   i: ChatInputCommandInteraction,
@@ -167,14 +198,20 @@ export async function handleUpdate(
     await reply(i, "Not authorized.", true);
     return;
   }
+  const force = i.options.getBoolean("force") ?? false;
+  if (i.options.getString("target") === "latest")
+    return updateLatest(i, config, force);
   const repoRoot = config.devBuild ? getRepoRoot() : null;
   if (!repoRoot) {
-    await reply(i, "Update is only available on developer builds.", true);
+    await reply(
+      i,
+      "`/update` dev only works on a developer build running from a git checkout. `/update target:latest` moves this Talon to the newest release.",
+      true,
+    );
     return;
   }
   const remote = config.update?.remote ?? "origin";
   const branch = config.update?.branch ?? "main";
-  const force = i.options.getBoolean("force") ?? false;
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   await i.editReply(
     `⏳ Updating from \`${remote}/${branch}\`` +
@@ -224,8 +261,6 @@ export async function handleUpdate(
       );
       // The successor documents any provisioning changes (plugin runtime
       // upgrades, migrations) back to this channel once it's up.
-      const { armProvisionReport } =
-        await import("../../../core/plugin/provision-journal.js");
       armProvisionReport("discord", String(i.channelId));
       respawnSelf("discord /update");
     })
