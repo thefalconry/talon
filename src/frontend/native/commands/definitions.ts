@@ -91,6 +91,11 @@ export const NATIVE_COMMANDS = [
     admin: true,
   },
   {
+    name: "auth",
+    description: "Backend logins; sign Claude or Codex in again",
+    admin: true,
+  },
+  {
     name: "backup",
     description: "Snapshots and checkpoints; restore <id>",
     args: "[status|now|checkpoint <label>|list|show <id>|pin <id>|unpin <id>|restore <id>]",

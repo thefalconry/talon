@@ -25,6 +25,7 @@ import {
 import { historyPage, searchHistory } from "../chats/history.js";
 import { readLogEntries } from "./logs.js";
 import { listMemory, memoryWhy } from "./memory.js";
+import { beginLogin, cancelLogin, finishLogin, listLogins } from "./logins.js";
 import {
   describeAttachment,
   MAX_UPLOAD_BYTES,
@@ -141,6 +142,10 @@ export function buildBridgeHandlers(
     // straight delegations to the read-only half of the store.
     listMemory,
     memoryWhy,
+    listLogins,
+    startLogin: (provider) => beginLogin(config, provider),
+    finishLogin,
+    cancelLogin,
     send: (id, rawText, opts, caller) => {
       const text = redactNativeText(runtime, id, rawText);
       const entry = chats.get(id) ?? chats.ensure(id);

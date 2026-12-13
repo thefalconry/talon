@@ -97,6 +97,12 @@ export const BRIDGE_ROUTE_AUTH = {
   "POST /skills/toggle": "operator",
   "POST /config": "operator",
   "POST /control": "operator",
+  // Signing the backends' CLIs in again: the sign-in page hands over the
+  // daemon's model credentials, so only the operator may drive it.
+  "GET /auth/logins": "operator",
+  "POST /auth/login": "operator",
+  "POST /auth/login/finish": "operator",
+  "POST /auth/login/cancel": "operator",
 
   // Mesh — a device acting as itself. Every body/query naming a device id
   // is checked against the credential's own device (credentials/claims.ts).

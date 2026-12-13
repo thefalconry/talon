@@ -1,5 +1,5 @@
 /**
- * Operator commands — `/metrics`, `/doctor`, `/dream`, `/restart`.
+ * Operator commands — `/metrics`, `/doctor`, `/dream`, `/restart`, `/auth`.
  *
  * Gated on the `operator` scope by the dispatcher (see definitions.ts).
  * `/restart` and `/dream` are the same actions the app's Settings screen
@@ -14,6 +14,7 @@ import {
   renderMetricsMessages,
 } from "../../presentation/reports.js";
 import { control } from "../surface/control.js";
+import { listLogins } from "../surface/logins.js";
 import { NATIVE_REPORTS } from "./format.js";
 import type { NativeCommandContext, NativeCommandHandler } from "./types.js";
 
@@ -56,9 +57,25 @@ async function restart(ctx: NativeCommandContext): Promise<void> {
   await control("restart");
 }
 
+/**
+ * The backends' logins. Signing in needs a page and a pasted code, which
+ * an app does in a sheet of its own over `/auth/login`; typed here, it
+ * lists where each login stands.
+ */
+async function auth(ctx: NativeCommandContext): Promise<void> {
+  const lines = (await listLogins()).map(
+    (l) =>
+      `${!l.loggedIn || l.expired ? "🔴" : "🟢"} **${l.label}** — ${l.summary}`,
+  );
+  ctx.reply(
+    `🔑 Backend logins\n\n${lines.join("\n")}\n\nSign in again from an app that offers it, or run \`claude auth login\` on this machine.`,
+  );
+}
+
 export const adminCommands = {
   metrics,
   doctor,
   dream,
   restart,
+  auth,
 } satisfies Record<string, NativeCommandHandler>;

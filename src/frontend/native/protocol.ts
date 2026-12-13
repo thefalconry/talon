@@ -235,6 +235,46 @@ export type ClientCommand = {
   admin?: boolean;
 };
 
+/**
+ * One CLI login a backend borrows (Claude, each extra Claude account,
+ * Codex), as `GET /auth/logins` lists it. Additive in v1 behind the
+ * `logins` capability; every login route is operator-only.
+ */
+export type LoginStatusWire = {
+  /** `claude`, `codex`, or an extra Claude account's id. */
+  provider: string;
+  label: string;
+  loggedIn: boolean;
+  /** The credentials are known to be unusable. */
+  expired: boolean;
+  /** "max plan", "ChatGPT", when the credentials say. */
+  account?: string;
+  /** Epoch ms after which a fresh sign-in is required, when known. */
+  expiresAt?: number;
+  /** One line for humans, e.g. "signed in (max plan), login expires in 12d". */
+  summary: string;
+  /** A sign-in is running for it right now. */
+  pending: boolean;
+};
+
+/**
+ * `POST /auth/login`: what the human must do. Claude wants the code its
+ * sign-in page shows posted back to `POST /auth/login/finish`; Codex shows
+ * a one-time `code` to enter on the page and needs nothing back.
+ */
+export type LoginStartWire =
+  | { ok: true; url: string; code?: string; needsCode: boolean }
+  | { ok: false; error: string };
+
+/** `POST /auth/login/finish`: how the sign-in ended, or that it hasn't yet. */
+export type LoginFinishWire =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "cancelled" | "timeout" | "failed" | "pending" | "none";
+      error?: string;
+    };
+
 /** A selectable model for the picker. */
 export type ModelOption = {
   id: string;
