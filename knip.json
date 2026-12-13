@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/login.ts",
+    "src/update-helper.ts",
     "src/__tests__/**/*.test.ts",
     "src/__tests__/fixtures/test-mcp-server.ts",
     "src/__tests__/integration/stub-claude/fake-claude.mjs",

@@ -124,6 +124,29 @@ release. To control updates yourself, pin a version instead (`:5.5.1`) and
 change it when you choose. Your dataset is untouched by updates. Only what's
 outside it (a path you didn't map) is lost.
 
+### From a chat: `/update latest`
+
+Talon can ask TrueNAS to update it. Create an API key (**top bar → user
+icon → API Keys → Add**) for a user that may manage apps, and add it to
+the app's environment:
+
+```yaml
+      TALON_TRUENAS_URL: "https://truenas.local"
+      TALON_TRUENAS_API_KEY: "1-…"
+      # TALON_TRUENAS_USER: "truenas_admin"  # the key's user
+      # TALON_TRUENAS_APP: "talon"           # the app's name in Apps
+      # TALON_TRUENAS_VERIFY_TLS: "false"    # self-signed certificate
+```
+
+(or the same under `update.truenas` in `config.json`: `url`, `apiKey`,
+`username`, `app`, `verifyTls`). Then `/update latest` from Telegram,
+Discord or the app checks for a newer release, has TrueNAS pull the image
+while Talon keeps running, and redeploys the app. It comes back on the new
+version a minute later. The key only travels over `https`: TrueNAS revokes
+a key sent over plain HTTP. With TrueNAS's own self-signed certificate,
+set `TALON_TRUENAS_VERIFY_TLS` to `false`, or give TrueNAS a certificate
+the container trusts.
+
 ## Optional: reach it from anywhere, certificate-only
 
 The Immich setup. Put your reverse proxy (Caddy, nginx, Traefik, or a

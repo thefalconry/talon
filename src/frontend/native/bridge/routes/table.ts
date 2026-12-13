@@ -103,6 +103,11 @@ export const BRIDGE_ROUTE_AUTH = {
   "POST /auth/login": "operator",
   "POST /auth/login/finish": "operator",
   "POST /auth/login/cancel": "operator",
+  // Pairing WhatsApp links a phone's account to this daemon.
+  "GET /whatsapp": "operator",
+  "POST /whatsapp/pair": "operator",
+  "POST /whatsapp/pair/finish": "operator",
+  "POST /whatsapp/pair/cancel": "operator",
 
   // Mesh — a device acting as itself. Every body/query naming a device id
   // is checked against the credential's own device (credentials/claims.ts).

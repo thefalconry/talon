@@ -91,8 +91,25 @@ export const NATIVE_COMMANDS = [
     admin: true,
   },
   {
+    name: "update",
+    description: "Update to the newest release, or pull a dev checkout",
+    args: "[dev|latest] [force]",
+    admin: true,
+  },
+  {
     name: "auth",
     description: "Backend logins; sign Claude or Codex in again",
+    admin: true,
+  },
+  {
+    name: "whatsapp",
+    description: "WhatsApp link status; pair it from an app",
+    admin: true,
+  },
+  {
+    name: "admin",
+    description: "Stats, errors, chats, logs, cron, pulse; kill <chatId>",
+    args: "[stats|errors|chats|daily|pulse|cron|logs|kill <chatId>]",
     admin: true,
   },
   {

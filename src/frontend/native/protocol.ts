@@ -275,6 +275,34 @@ export type LoginFinishWire =
       error?: string;
     };
 
+/** `GET /whatsapp`: whether this daemon runs WhatsApp and it is linked. */
+export type WhatsAppStatusWire = {
+  available: boolean;
+  linked: boolean;
+  /** A pairing attempt is waiting for the phone. */
+  pending: boolean;
+};
+
+/** `POST /whatsapp/pair`: what to show the human holding the phone. */
+export type WhatsAppPairStartWire =
+  | {
+      ok: true;
+      /** The QR to scan, as base64 PNG. */
+      qrPng?: string;
+      /** Phone-number pairing code, when the account is set up for it. */
+      code?: string;
+    }
+  | { ok: false; error: string };
+
+/** `POST /whatsapp/pair/finish`: how the attempt ended, or that it hasn't. */
+export type WhatsAppPairFinishWire =
+  | { ok: true; identity: string }
+  | {
+      ok: false;
+      reason: "expired" | "failed" | "cancelled" | "pending" | "none";
+      error?: string;
+    };
+
 /** A selectable model for the picker. */
 export type ModelOption = {
   id: string;

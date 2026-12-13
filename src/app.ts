@@ -474,8 +474,11 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // Hand off last: the frontends are stopped, so the successor binds
   // Telegram's long-poll only after we have released it. No-op unless
   // /restart or /update armed a respawn.
-  crashStep("respawn handoff", () => spawnSuccessor());
-  process.exit(0);
+  let exitCode = 0;
+  crashStep("respawn handoff", () => {
+    exitCode = spawnSuccessor();
+  });
+  process.exit(exitCode);
 }
 
 process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));

@@ -45,6 +45,12 @@ services:
       # Claude without the interactive sign-in (optional):
       # ANTHROPIC_API_KEY: ""
 
+      # `/update latest` from a chat (optional): an API key for a user that
+      # may manage apps. See docs/truenas.md.
+      # TALON_TRUENAS_URL: "https://truenas.local"
+      # TALON_TRUENAS_API_KEY: ""
+      # TALON_TRUENAS_VERIFY_TLS: "false"
+
     ports:
       # Native bridge for the Talon companion app and talon-node devices.
       # TLS with an auto-minted bearer token; drop this line if you only

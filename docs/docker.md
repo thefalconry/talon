@@ -152,6 +152,40 @@ exists, and never moves or deletes the old directories. The log line reads
 that fails is retried on the next boot. The same happens outside Docker when
 you change `TALON_HOME`.
 
+## Restarting from a chat
+
+`/restart` (and the app's **Restart Talon**) restarts Talon inside the
+container: the image's entrypoint runs it under a small supervisor
+(`docker/supervise.sh`) that starts it again when it asks to be
+restarted, so the container itself keeps running and its restart policy
+doesn't come into it. `/update dev` restarts the same way. Set
+`TALON_SUPERVISE=0` to run Talon as the container's only process, as
+older images did; `/restart` then relies on `restart: unless-stopped`.
+
+## Updating from a chat
+
+`/update latest` (Telegram, Discord or the app) moves the container to the
+newest release when it can reach Docker: mount the socket,
+
+```yaml
+    volumes:
+      - talon-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
+and run the container as a user that may use it (`group_add` with the
+socket's group, or root). Talon pulls the new image, then starts a
+short-lived `<name>-updater` container from it that replaces this one with
+the same settings — volumes, ports, networks, restart policy and your own
+environment — and removes the old one. If the new container won't start,
+the old one is put back. A container pinned to an exact version
+(`:5.41.2`) moves to the new version's tag; `:latest` and `:5.41` stay on
+their tag.
+
+The socket gives the container full control of Docker on the host, so
+leave it out if you'd rather update by hand (`docker compose pull && docker
+compose up -d`). On TrueNAS, use its API instead ([truenas.md](truenas.md#from-a-chat-update-latest)).
+
 ## First-boot configuration
 
 If `~/.talon/config.json` doesn't exist when the container starts, the

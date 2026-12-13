@@ -70,7 +70,7 @@ describe("telegram command registration order", () => {
       }
     });
 
-    const shadowed = telegramCommandMenu(config)
+    const shadowed = telegramCommandMenu()
       .map((c) => c.command)
       .filter((name) => {
         const at = registered.get(name);

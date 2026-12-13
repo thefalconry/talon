@@ -27,6 +27,12 @@ import { readLogEntries } from "./logs.js";
 import { listMemory, memoryWhy } from "./memory.js";
 import { beginLogin, cancelLogin, finishLogin, listLogins } from "./logins.js";
 import {
+  beginWhatsAppPairing,
+  cancelWhatsAppPairing,
+  finishWhatsAppPairing,
+  whatsAppStatus,
+} from "./whatsapp.js";
+import {
   describeAttachment,
   MAX_UPLOAD_BYTES,
   resolveUpload,
@@ -146,6 +152,10 @@ export function buildBridgeHandlers(
     startLogin: (provider) => beginLogin(config, provider),
     finishLogin,
     cancelLogin,
+    whatsAppStatus,
+    startWhatsAppPairing: beginWhatsAppPairing,
+    finishWhatsAppPairing,
+    cancelWhatsAppPairing,
     send: (id, rawText, opts, caller) => {
       const text = redactNativeText(runtime, id, rawText);
       const entry = chats.get(id) ?? chats.ensure(id);
