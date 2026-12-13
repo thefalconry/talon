@@ -91,6 +91,7 @@ describe("bridge status", () => {
       "plugins-skills",
       "attachments",
       "commands",
+      "logins",
     ]);
   });
 

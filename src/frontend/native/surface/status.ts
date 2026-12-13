@@ -16,12 +16,15 @@ export function bridgeStatus(runtime: NativeRuntime): BridgeStatus {
     // `attachments` list, so a client can stage several files per message.
     // "commands": `/send` answers slash commands itself and `GET /commands`
     // lists them for autocomplete.
+    // "logins": the operator can sign the backends' CLIs in again over
+    // `/auth/logins`, `/auth/login`, `/auth/login/finish` and `/cancel`.
     capabilities: [
       "mesh",
       "mesh-commands",
       "plugins-skills",
       "attachments",
       "commands",
+      "logins",
     ],
     botName: runtime.botName,
     backend: config.backend,

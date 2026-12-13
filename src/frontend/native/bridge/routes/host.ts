@@ -17,6 +17,9 @@ import type {
   DeviceLocation,
   LogEntry,
   LogLevel,
+  LoginFinishWire,
+  LoginStartWire,
+  LoginStatusWire,
   MemoryWhyWire,
   ModelOption,
   PluginItem,
@@ -125,6 +128,13 @@ export type BridgeServerHandlers = {
   setSkillEnabled(name: string, enabled: boolean): ToggleResult;
   /** Fire a daemon-level control action (e.g. "restart", "dream"). */
   control(action: string): Promise<{ ok: boolean; message: string }>;
+  /** The backends' CLI logins and whether a sign-in is running for each. */
+  listLogins(): Promise<LoginStatusWire[]>;
+  /** Start (or pick up) a sign-in; resolves once there is a page to open. */
+  startLogin(provider: string): Promise<LoginStartWire>;
+  /** Pass on Claude's code, if any, and wait for the sign-in to end. */
+  finishLogin(provider: string, code?: string): Promise<LoginFinishWire>;
+  cancelLogin(provider: string): { ok: boolean };
   /** The slash commands `/send` answers itself, for client autocomplete. */
   listCommands(): ClientCommand[];
   /** Newest daemon log entries (for the client's log viewer). */
