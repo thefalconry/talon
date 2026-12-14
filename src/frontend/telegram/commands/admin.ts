@@ -16,6 +16,7 @@ import {
   runSelfUpdate,
 } from "../../../core/update/self-update.js";
 import {
+  defaultUpdateTarget,
   parseUpdateArgs,
   updateToLatest,
 } from "../../../core/update/latest.js";
@@ -289,6 +290,7 @@ function registerUpdateCommand(bot: Bot, config: TalonConfig): void {
     if (isStaleCommand(ctx.message?.date, "/update")) return;
     const { target, force } = parseUpdateArgs(
       typeof ctx.match === "string" ? ctx.match : "",
+      defaultUpdateTarget(config),
     );
     if (target === "latest") return runLatestUpdate(ctx, config, force);
     const repoRoot = config.devBuild ? getRepoRoot() : null;

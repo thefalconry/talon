@@ -131,16 +131,16 @@ icon → API Keys → Add**) for a user that may manage apps, and add it to
 the app's environment:
 
 ```yaml
-      TALON_TRUENAS_URL: "https://truenas.local"
-      TALON_TRUENAS_API_KEY: "1-…"
-      # TALON_TRUENAS_USER: "truenas_admin"  # the key's user
-      # TALON_TRUENAS_APP: "talon"           # the app's name in Apps
-      # TALON_TRUENAS_VERIFY_TLS: "false"    # self-signed certificate
+TALON_TRUENAS_URL: "https://truenas.local"
+TALON_TRUENAS_API_KEY: "1-…"
+# TALON_TRUENAS_USER: "truenas_admin"  # the key's user
+# TALON_TRUENAS_APP: "talon"           # the app's name in Apps
+# TALON_TRUENAS_VERIFY_TLS: "false"    # self-signed certificate
 ```
 
 (or the same under `update.truenas` in `config.json`: `url`, `apiKey`,
-`username`, `app`, `verifyTls`). Then `/update latest` from Telegram,
-Discord or the app checks for a newer release, has TrueNAS pull the image
+`username`, `app`, `verifyTls`). Then `/update` (or `/update latest`)
+from Telegram, Discord or the app checks for a newer release, has TrueNAS pull the image
 while Talon keeps running, and redeploys the app. It comes back on the new
 version a minute later. The key only travels over `https`: TrueNAS revokes
 a key sent over plain HTTP. With TrueNAS's own self-signed certificate,

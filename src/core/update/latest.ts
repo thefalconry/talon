@@ -28,14 +28,27 @@ import { redeployTrueNasApp, type TrueNasSettings } from "./truenas.js";
 
 export type UpdateTarget = "dev" | "latest";
 
-/** `/update [dev|latest] [force]` — dev unless `latest` is named. */
-export function parseUpdateArgs(args: string | undefined | null): {
+/** What a bare `/update` means: dev on a developer checkout, else latest. */
+export function defaultUpdateTarget(config: {
+  devBuild?: boolean;
+}): UpdateTarget {
+  return config.devBuild && getRepoRoot() ? "dev" : "latest";
+}
+
+/** `/update [dev|latest] [force]`; with neither named, `fallback`. */
+export function parseUpdateArgs(
+  args: string | undefined | null,
+  fallback: UpdateTarget = "dev",
+): {
   target: UpdateTarget;
   force: boolean;
 } {
   const tokens = (args ?? "").trim().toLowerCase().split(/\s+/);
+  const named = tokens.find(
+    (t): t is UpdateTarget => t === "dev" || t === "latest",
+  );
   return {
-    target: tokens.includes("latest") ? "latest" : "dev",
+    target: named ?? fallback,
     force: tokens.some((t) => t === "force" || t === "--force"),
   };
 }
