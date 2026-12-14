@@ -165,6 +165,7 @@
       "zod": "^4.6.6"
     },
     "ip-address": "^10.1.1",
+    "css-what": "^8.1.0",
     "fast-uri": "^3.1.2",
     "link-preview-js": "^5.0.0",
     "mem0ai": {
