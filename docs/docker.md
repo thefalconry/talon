@@ -164,13 +164,13 @@ older images did; `/restart` then relies on `restart: unless-stopped`.
 
 ## Updating from a chat
 
-`/update latest` (Telegram, Discord or the app) moves the container to the
+`/update` (or `/update latest`; Telegram, Discord or the app) moves the container to the
 newest release when it can reach Docker: mount the socket,
 
 ```yaml
-    volumes:
-      - talon-data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  - talon-data:/data
+  - /var/run/docker.sock:/var/run/docker.sock
 ```
 
 and run the container as a user that may use it (`group_add` with the
