@@ -1,5 +1,18 @@
 # Changelog
 
+## [5.42.0](https://github.com/thefalconry/talon/compare/v5.41.2...v5.42.0) (2026-12-14)
+
+
+### Features
+
+* move Telegram-only commands to every client; /update latest ([#1478](https://github.com/thefalconry/talon/issues/1478)) ([42df65a](https://github.com/thefalconry/talon/commit/42df65a6f6d803335e7eff460cbff9d4c5a43ef1))
+* **native:** sign the backends in again from a client ([#1476](https://github.com/thefalconry/talon/issues/1476)) ([d6cf133](https://github.com/thefalconry/talon/commit/d6cf133ae10550f2bd45f5102988051de3b0792c))
+
+
+### Miscellaneous Chores
+
+* **deps:** Bump protobufjs from 7.6.5 to 7.6.6 ([#1475](https://github.com/thefalconry/talon/issues/1475)) ([edbe87b](https://github.com/thefalconry/talon/commit/edbe87bedd01c633b0b770a7d736854b6abd1cfe))
+
 ## [5.41.2](https://github.com/thefalconry/talon/compare/v5.41.1...v5.41.2) (2026-12-09)
 
 
