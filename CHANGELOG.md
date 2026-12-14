@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.42.1](https://github.com/thefalconry/talon/compare/v5.42.0...v5.42.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** override css-what to 8.1.0 ([#1480](https://github.com/thefalconry/talon/issues/1480)) ([6504d5d](https://github.com/thefalconry/talon/commit/6504d5d072a498adc8cea79f66a6c655255d9fa3))
+
 ## [5.42.0](https://github.com/thefalconry/talon/compare/v5.41.2...v5.42.0) (2026-12-14)
 
 
