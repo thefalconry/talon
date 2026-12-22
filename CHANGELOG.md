@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.42.3](https://github.com/thefalconry/talon/compare/v5.42.2...v5.42.3) (2026-12-22)
+
+
+### Miscellaneous Chores
+
+* **deps:** refresh npm, Rust and Go dependencies ([#1494](https://github.com/thefalconry/talon/issues/1494)) ([62424be](https://github.com/thefalconry/talon/commit/62424bef38ac7dc2d88ba0be674dddd81f092ca2))
+
 ## [5.42.2](https://github.com/thefalconry/talon/compare/v5.42.1...v5.42.2) (2026-12-22)
 
 
