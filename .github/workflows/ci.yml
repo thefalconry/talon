@@ -638,7 +638,7 @@ jobs:
         if: steps.gleam-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.gleam-bin"
-          curl -fsSL https://github.com/gleam-lang/gleam/releases/download/v1.17.0/gleam-v1.17.0-x86_64-unknown-linux-musl.tar.gz -o /tmp/gleam.tgz
+          curl -fsSL --retry 6 --retry-all-errors https://github.com/gleam-lang/gleam/releases/download/v1.17.0/gleam-v1.17.0-x86_64-unknown-linux-musl.tar.gz -o /tmp/gleam.tgz
           tar -xzf /tmp/gleam.tgz -C "$HOME/.gleam-bin"
 
       - name: Add gleam to PATH
@@ -685,7 +685,7 @@ jobs:
         if: steps.zig-cache.outputs.cache-hit != 'true'
         run: |
           ZIG_VERSION="$(cat native/.zig-version)"
-          curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz
+          curl -fsSL --retry 6 --retry-all-errors "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz
           echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  /tmp/zig.tar.xz" | sha256sum -c -
           mkdir -p "$HOME/.zig-bin"
           tar -xJf /tmp/zig.tar.xz -C "$HOME/.zig-bin" --strip-components=1
@@ -1196,9 +1196,11 @@ jobs:
           # would only catch leaks in the latest commit.
           fetch-depth: 0
 
+      # curl backs off 1, 2, 4 … 32 s: on 8 Nov 2026 GitHub's release
+      # downloads answered 504 and this step had no second try.
       - name: Install gitleaks
         run: |
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz -o /tmp/gitleaks.tgz
+          curl -fsSL --retry 6 --retry-all-errors https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz -o /tmp/gitleaks.tgz
           echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           /tmp/gitleaks version
