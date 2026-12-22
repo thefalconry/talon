@@ -41,7 +41,7 @@ import {
   listAvailableBackends,
 } from "../backend-controller/index.js";
 import { ledgerUsage } from "./ledger.js";
-import { openBreaker } from "./breaker.js";
+import { closeLimitBreakerOnHeadroom, openBreaker } from "./breaker.js";
 
 /** How long a headroom reading is reused before the source is asked again. */
 export const HEADROOM_CACHE_MS = 60_000;
@@ -406,6 +406,12 @@ export async function getBackendHeadroom(
       headroomFromLedger(id, label, config, now) ??
       unknownHeadroom(id, label, now);
     if (read.authFailure) value = unavailable(value, read.authFailure);
+    // A breaker a usage limit opened closes as soon as a reading taken
+    // after the trip shows room again: the limit lifted early (a usage
+    // reset) or on time, and waiting out the cool-off only idles the plan.
+    else if (plan?.limiting) {
+      closeLimitBreakerOnHeadroom(id, plan.limiting.percent, plan.fetchedAt);
+    }
   } catch {
     // The source is unreachable this minute. Keeping the last good reading
     // is the conservative answer: forgetting it would read as "empty" and

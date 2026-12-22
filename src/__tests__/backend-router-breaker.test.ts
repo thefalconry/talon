@@ -18,8 +18,11 @@ vi.mock("../core/engine/backend-controller/index.js", () => ({
 }));
 
 const {
+  closeLimitBreakerOnHeadroom,
   isAuthFailureMessage,
+  listOpenBreakers,
   openBreaker,
+  resetBackendBreaker,
   recordBackendRunFailure,
   recordBackendRunSuccess,
   resetBackendBreakersForTest,
@@ -32,13 +35,18 @@ const { formatHeadroom, getBackendHeadroom, resetHeadroomCacheForTest } =
 const { chooseBackend } =
   await import("../core/engine/backend-router/router.js");
 
-function planned(percent: number, authFailure?: string) {
+function planned(percent: number | (() => number), authFailure?: string) {
   return {
     background: {},
     usage: {
       getPlanUsage: async () => ({
         fetchedAt: Date.now(),
-        windows: [{ label: "5h", percent }],
+        windows: [
+          {
+            label: "5h",
+            percent: typeof percent === "function" ? percent() : percent,
+          },
+        ],
       }),
       ...(authFailure ? { getAuthFailure: () => authFailure } : {}),
     },
@@ -230,5 +238,93 @@ describe("routing around a broken backend", () => {
       config,
     });
     expect(decision.backendId).toBe("claude");
+  });
+});
+
+describe("plan-limit breakers (Dec 2026: weekly limit lifted by a usage reset)", () => {
+  const t0 = Date.UTC(2026, 11, 11, 18, 0);
+  const weekly = new Error(
+    "Claude Code returned an error result: You've hit your weekly limit · resets 8pm (UTC)",
+  );
+
+  function tripOnLimit(id: string, now = t0): void {
+    for (let i = 0; i < BREAKER_FAILURE_THRESHOLD; i++) {
+      recordBackendRunFailure(id, weekly, now);
+    }
+  }
+
+  it("marks a breaker opened by a usage limit as a limit breaker", () => {
+    tripOnLimit("claude");
+    expect(openBreaker("claude", t0 + 1)?.limit).toBe(true);
+    recordBackendRunFailure("codex", new Error("401 Unauthorized"), t0);
+    expect(openBreaker("codex", t0 + 1)?.limit).toBe(false);
+  });
+
+  it("ends the cool-off at the limit's stated reset time when that is sooner", () => {
+    // Half-open probes at 19:00 double the cool-off past 20:00; the stated
+    // reset caps it.
+    const now = Date.UTC(2026, 11, 11, 19, 50);
+    tripOnLimit("claude", now);
+    const until = openBreaker("claude", now + 1)?.until ?? 0;
+    expect(until).toBeLessThanOrEqual(Date.UTC(2026, 11, 11, 20, 1));
+    expect(until).toBeGreaterThan(now);
+  });
+
+  it("closes once a reading taken after the trip shows room", () => {
+    tripOnLimit("claude");
+    expect(closeLimitBreakerOnHeadroom("claude", 0, t0 + 60_000)).toBe(true);
+    expect(openBreaker("claude", t0 + 60_001)).toBeUndefined();
+  });
+
+  it("stays open on a full window, or a reading from before the trip", () => {
+    tripOnLimit("claude");
+    expect(closeLimitBreakerOnHeadroom("claude", 100, t0 + 60_000)).toBe(false);
+    expect(closeLimitBreakerOnHeadroom("claude", 0, t0 - 60_000)).toBe(false);
+    expect(openBreaker("claude", t0 + 60_001)).toBeDefined();
+  });
+
+  it("leaves a fault breaker alone: headroom says nothing about a login", () => {
+    recordBackendRunFailure("codex", new Error("401 Unauthorized"), t0);
+    expect(closeLimitBreakerOnHeadroom("codex", 0, t0 + 60_000)).toBe(false);
+    expect(openBreaker("codex", t0 + 60_001)).toBeDefined();
+  });
+
+  it("a fresh usage read with room closes it, so headroom is real again", async () => {
+    let percent = 100;
+    pool({ claude: planned(() => percent) });
+    tripOnLimit("claude", Date.now() - 1_000);
+    const blocked = await getBackendHeadroom("claude", "Claude", config);
+    expect(blocked.unavailable).toMatch(/breaker open/);
+
+    // The operator buys a usage reset; the usage API reads 0% at once.
+    percent = 0;
+    const lifted = await getBackendHeadroom("claude", "Claude", config, {
+      force: true,
+    });
+    expect(lifted.unavailable).toBeUndefined();
+    expect(lifted.headroom).toBe(1);
+    expect(openBreaker("claude")).toBeUndefined();
+  });
+});
+
+describe("manual breaker reset", () => {
+  it("closes an open breaker and reports what it was", () => {
+    recordBackendRunFailure("codex", new Error("401 Unauthorized"));
+    expect(listOpenBreakers().map((b) => b.id)).toEqual(["codex"]);
+    const was = resetBackendBreaker("codex", "test");
+    expect(was?.reason).toMatch(/auth failure/);
+    expect(openBreaker("codex")).toBeUndefined();
+    expect(listOpenBreakers()).toEqual([]);
+  });
+
+  it("is a no-op for a backend with no breaker", () => {
+    expect(resetBackendBreaker("claude", "test")).toBeUndefined();
+  });
+
+  it("clears the trip history, so one failure does not re-open it", () => {
+    recordBackendRunFailure("codex", new Error("401 Unauthorized"));
+    resetBackendBreaker("codex", "test");
+    recordBackendRunFailure("codex", new Error("404 model does not exist"));
+    expect(openBreaker("codex")).toBeUndefined();
   });
 });
