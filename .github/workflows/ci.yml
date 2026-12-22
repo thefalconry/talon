@@ -1456,8 +1456,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read # tells "no runner available" from a real failure
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Open, update or close the "CI failing on main" issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -1483,19 +1487,24 @@ jobs:
               return;
             }
 
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-              owner, repo, run_id: context.runId, filter: "latest", per_page: 100,
-            });
-            const bad = jobs.filter((j) => ["failure", "timed_out", "cancelled"].includes(j.conclusion)
-              && j.name !== "CI Status");
-            const list = bad.length
-              ? bad.map((j) => `- [${j.name}](${j.html_url}) — ${j.conclusion}`).join("\n")
-              : "- (no failing job found — see the run)";
+            const { failedJobs, shouldRerun } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/failed-jobs.mjs`);
+            const jobs = await failedJobs(github, { owner, repo, runId: context.runId });
+            const { failed, noRunner } = jobs;
+            const link = (j) => `- [${j.name}](${j.html_url})`;
+            const list = [
+              ...failed.map((j) => `${link(j)} — ${j.conclusion}`),
+              ...noRunner.map((j) => `${link(j)} — never ran, GitHub had no runner for it`),
+            ].join("\n") || "- (no failing job found — see the run)";
+            const retry = shouldRerun(jobs, Number(process.env.GITHUB_RUN_ATTEMPT))
+              ? ["", "Nothing of ours failed, so `rerun-no-runner.yml` is starting those jobs again."]
+              : [];
             const body = [
               `Full CI failed on \`${sha}\` (${context.eventName}): ${runUrl}`,
               "",
               "Failing jobs:",
               list,
+              ...retry,
             ].join("\n");
 
             if (open.length) {
