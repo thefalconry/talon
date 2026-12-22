@@ -35,7 +35,10 @@ import {
   describeCheckpoint,
 } from "../../../core/update/self-update.js";
 import { reply } from "./interaction.js";
-import { updateToLatest } from "../../../core/update/latest.js";
+import {
+  defaultUpdateTarget,
+  updateToLatest,
+} from "../../../core/update/latest.js";
 import { armProvisionReport } from "../../../core/plugin/provision-journal.js";
 
 export async function handleRestart(
@@ -185,10 +188,11 @@ async function updateLatest(
 }
 
 /**
- * /update [target] [force]. `dev` (the default) pulls, reinstalls, runs
- * setup and restarts a developer build in a git checkout — refused when
- * the pre-update checkpoint fails unless `force` is set. `latest` moves
- * any install to the newest release.
+ * /update [target] [force]. `dev` pulls, reinstalls, runs setup and
+ * restarts a developer build in a git checkout — refused when the
+ * pre-update checkpoint fails unless `force` is set. `latest` moves any
+ * install to the newest release. Without a target: dev on a developer
+ * checkout, latest everywhere else.
  */
 export async function handleUpdate(
   i: ChatInputCommandInteraction,
@@ -199,8 +203,8 @@ export async function handleUpdate(
     return;
   }
   const force = i.options.getBoolean("force") ?? false;
-  if (i.options.getString("target") === "latest")
-    return updateLatest(i, config, force);
+  const target = i.options.getString("target") ?? defaultUpdateTarget(config);
+  if (target === "latest") return updateLatest(i, config, force);
   const repoRoot = config.devBuild ? getRepoRoot() : null;
   if (!repoRoot) {
     await reply(
