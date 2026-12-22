@@ -30,6 +30,7 @@ import {
 } from "../../core/plugin/provision.js";
 import {
   provisionMempalace,
+  MEMPALACE_CONSTRAINTS,
   MEMPALACE_PINNED_VERSION,
 } from "../../plugins/mempalace/provision.js";
 import { createMempalacePlugin } from "../../plugins/mempalace/index.js";
@@ -271,9 +272,11 @@ describe.skipIf(!REAL)("mempalace real provisioning", () => {
         { timeoutMs: 120_000 },
       );
       expect(venv.ok, stepDetail(venv)).toBe(true);
+      // Those deployments predate tokenizers 1.x; one that has it is broken and
+      // is repaired before boot instead (covered above).
       const old = await runStep(
         python,
-        ["-m", "pip", "install", "mempalace==3.3.6"],
+        ["-m", "pip", "install", ...MEMPALACE_CONSTRAINTS, "mempalace==3.3.6"],
         { timeoutMs: INSTALL_TIMEOUT },
       );
       expect(old.ok, stepDetail(old)).toBe(true);
