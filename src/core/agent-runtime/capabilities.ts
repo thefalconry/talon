@@ -409,6 +409,12 @@ export interface PlanWindow {
   scope?: string;
   /** Names of the models `scope` covers, for matching a model id to it. */
   models?: string[];
+  /**
+   * Set by the router when `resetsAt` has passed since the read: the window
+   * has rolled over, so `percent` is reported as 0 until a fresh reading
+   * arrives (see backend-router/headroom.ts).
+   */
+  lapsed?: boolean;
 }
 
 export interface PlanUsage {
