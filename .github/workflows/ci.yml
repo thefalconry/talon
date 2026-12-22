@@ -6,7 +6,8 @@ name: CI
 # Pull requests and merge-queue entries get a LIGHT, path-aware gate: PR
 # title, typecheck/lint/format/knip (Code Quality), the unit suite on
 # ubuntu, secret scan, npm audit, dependency review and lockfile
-# portability. Heavier tiers join only when the change touches what they
+# portability. Test files the change adds or edits also run on Windows.
+# Heavier tiers join only when the change touches what they
 # guard (native/** → the drift guards and the native addon/warden suites
 # on ubuntu; Docker files → Docker Build; package.json → Tarball Check).
 # Docs-only changes run just the PR title + secret scan.
@@ -71,6 +72,9 @@ jobs:
   #   packaging — packaging/**, nfpm.yaml             (publish.yml)
   #   docs      — docs/** or loose *.md
   #   os        — JSON OS list for the cross-platform matrices
+  #   test_files — unit test files in the change set, space-separated
+  #                (light runs only; empty on a full run). Gates
+  #                test-windows-changed.
   # Any API failure fails this job, which fails `CI Status` — the gate
   # fails closed, never open.
   changes:
@@ -91,6 +95,7 @@ jobs:
       packaging: ${{ steps.scope.outputs.packaging }}
       docs: ${{ steps.scope.outputs.docs }}
       os: ${{ steps.scope.outputs.os }}
+      test_files: ${{ steps.scope.outputs.test_files }}
     steps:
       - name: Classify the change set
         id: scope
@@ -106,7 +111,7 @@ jobs:
           set -euo pipefail
           full=false daemon=false native=false docker=false package=false
           node=false native_provision=false packaging=false docs=false
-          files=""
+          files="" test_files=""
           case "$EVENT" in
             pull_request)
               ;;
@@ -159,11 +164,18 @@ jobs:
               src/__tests__/integration/mcp-stdio-probe.ts|.github/workflows/native-provision.yml)
                 native_provision=true ;;
             esac
+            # Integration suites need backend CLIs or the stub binary; they
+            # have their own Windows tiers. File names come from the PR, so
+            # only plain paths go through.
+            if [[ "$f" =~ ^src/[A-Za-z0-9._/-]+\.test\.ts$ && "$f" != src/__tests__/integration/* ]]; then
+              test_files+="$f "
+            fi
           done <<<"$files"
           if [[ "$full" == true ]]; then
             daemon=true native=true docker=true package=true
             node=true native_provision=true packaging=true docs=true
             os='["ubuntu-latest","macos-latest","windows-latest"]'
+            test_files="" # the full Windows leg runs them all
           else
             os='["ubuntu-latest"]'
           fi
@@ -176,7 +188,7 @@ jobs:
           native_provision=$native_provision
           packaging=$packaging
           docs=$docs"
-          { echo "$scope"; echo "os=$os"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "$scope"; echo "os=$os"; echo "test_files=$test_files"; } | tee -a "$GITHUB_OUTPUT"
           {
             echo "### CI scope ($EVENT)"
             echo ""
@@ -373,6 +385,47 @@ jobs:
           name: coverage-report
           path: coverage/
           retention-days: 14
+
+  # ── Changed test files, on Windows ─────────────────────────────
+  # The light gate runs unit tests on ubuntu only, so a test that can't work
+  # on Windows (a shebang script, a unix socket path) used to land and turn
+  # every full run on main red until someone fixed it: 28 Nov to 8 Dec 2026
+  # (Kimi) and again from 13 Dec (update-docker). Run just the test files a
+  # PR adds or edits there. The whole Windows suite still runs on main.
+  test-windows-changed:
+    name: Changed Tests (windows-latest)
+    needs: changes
+    if: needs.changes.outputs.test_files != ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run the changed test files
+        shell: bash
+        env:
+          TEST_FILES: ${{ needs.changes.outputs.test_files }}
+        run: |
+          set -euo pipefail
+          present=()
+          for f in $TEST_FILES; do
+            # Deleted and renamed-away files are in the change set too.
+            if [[ -f "$f" ]]; then present+=("$f"); fi
+          done
+          if [[ ${#present[@]} -eq 0 ]]; then
+            echo "Only deleted test files in this change; nothing to run."
+            exit 0
+          fi
+          npx vitest run --reporter=verbose "${present[@]}"
 
   # ── Cross-platform functional tests (subprocess spawn/teardown) ───────
   # The MCP launcher relies on pipe-EOF-on-parent-death being a kernel
@@ -1387,6 +1440,7 @@ jobs:
       - pr-title
       - quality
       - test
+      - test-windows-changed
       - functional-cross-platform
       - integration
       - compile-smoke
