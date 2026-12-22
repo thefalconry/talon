@@ -28,8 +28,14 @@ import { promisify } from "node:util";
 import type { TalonPlugin } from "../../core/plugin/types.js";
 import { log, logWarn } from "../../util/log.js";
 import { dirs } from "../../util/paths.js";
+import { MEMPALACE_CONSTRAINTS } from "./provision.js";
 
 const execFile = promisify(execFileCb);
+
+/** What to pip-install by hand, quoted: `<` is a redirect in a shell. */
+const INSTALL_SPEC = [...MEMPALACE_CONSTRAINTS, "mempalace"]
+  .map((s) => `"${s}"`)
+  .join(" ");
 
 /** Load from ~/.talon/prompts/ (user-customisable, seeded on first run) */
 const PROMPT_PATH = resolve(dirs.prompts, "mempalace.md");
@@ -76,7 +82,7 @@ export function createMempalacePlugin(config: {
       const errors: string[] = [];
       if (!existsSync(pythonPath)) {
         errors.push(
-          `Python binary not found at ${pythonPath}. Create or select a Python environment, set "pythonPath" to that interpreter, then run: ${pythonPath} -m pip install mempalace`,
+          `Python binary not found at ${pythonPath}. Create or select a Python environment, set "pythonPath" to that interpreter, then run: ${pythonPath} -m pip install ${INSTALL_SPEC}`,
         );
         return errors;
       }
@@ -114,7 +120,7 @@ export function createMempalacePlugin(config: {
                 ? execErr.stderr.toString("utf-8").trim()
                 : "";
           errors.push(
-            `mempalace package not installed or mcp_server submodule missing. Run: ${pythonPath} -m pip install mempalace${stderr ? `. Details: ${stderr}` : ""}`,
+            `mempalace package not installed or mcp_server submodule missing. Run: ${pythonPath} -m pip install ${INSTALL_SPEC}${stderr ? `. Details: ${stderr}` : ""}`,
           );
         }
       }
