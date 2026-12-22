@@ -9,6 +9,7 @@
 
 export { TaskTable, taskTable } from "./table.js";
 export type {
+  ChatStopOutcome,
   KillOutcome,
   TaskHandle,
   TaskRecord,

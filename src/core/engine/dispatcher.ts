@@ -13,7 +13,7 @@ import { formatRelayBlock, takePendingRelay } from "./cross-chat-relay.js";
 import { recordMessageSignal } from "../memory/taps.js";
 import { log } from "../../util/log.js";
 import { setStuckLoopListener } from "../../util/watchdog.js";
-import { taskTable, type KillOutcome } from "../tasks/index.js";
+import { taskTable, type ChatStopOutcome } from "../tasks/index.js";
 import { initWeaver, type Weaver, type WeaverDeps } from "../weaver/index.js";
 import {
   noteTurnFailed,
@@ -63,11 +63,12 @@ export function getActiveCount(): number {
 }
 
 /**
- * Stop only this chat's active turn. A later message already waiting in the
- * per-chat FIFO is intentionally left alone and runs after the stop settles.
+ * Stop this chat: its active turn and every turn waiting in its FIFO. A stop
+ * that left the queue alone looked like no stop at all, since the next turn
+ * began within a second. Other chats are untouched.
  */
-export function stopCurrentTurn(chatId: string): KillOutcome {
-  return taskTable.killRunningTurn(chatId);
+export function stopChatTurns(chatId: string): ChatStopOutcome {
+  return taskTable.killChatTurns(chatId);
 }
 
 /**
