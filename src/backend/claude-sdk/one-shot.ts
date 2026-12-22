@@ -16,6 +16,8 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { OneShotAgentParams, OneShotUsage } from "../../core/types.js";
 import { log, logWarn } from "../../util/log.js";
+import { isUsageLimitMessage } from "../../core/errors.js";
+import { isAuthFailureMessage } from "../../core/engine/backend-router/breaker.js";
 import { ALLOWED_TOOLS_BACKGROUND } from "../../core/constants.js";
 import {
   CLAUDE_RETENTION_SETTINGS,
@@ -198,9 +200,47 @@ export async function runOneShotAgent(
         cacheRead: u.cache_read_input_tokens ?? 0,
         cacheWrite: u.cache_creation_input_tokens ?? 0,
       };
+      const fatal = accountFailureOf(msg);
+      if (fatal !== undefined) {
+        // End the run now, not when the CLI gets round to exiting.
+        try {
+          qi.close();
+        } catch {
+          /* already closed */
+        }
+        throw new Error(`Claude Code returned an error result: ${fatal}`);
+      }
     }
   }
   return usage;
+}
+
+/**
+ * The error text of a failed `result` that no later turn of this run can
+ * recover from — a plan/usage limit or a rejected login, both account-wide —
+ * or undefined.
+ *
+ * Without this the run only ended when the CLI process exited, which the
+ * SDK then turns into "Claude Code returned an error result: …". A CLI
+ * still holding a background task does not exit: on 11 Dec a sub-agent's
+ * 5-hour limit result arrived at 12:55:39, a background task woke it for one
+ * more (equally limited) turn, and the agent kept reading as "running"
+ * until 12:56:19. The thrown message keeps the SDK's wording, which the
+ * breaker, failure backoff and error classifier already recognise.
+ */
+export function accountFailureOf(msg: SDKMessage): string | undefined {
+  if (msg.type !== "result") return undefined;
+  const text =
+    msg.subtype === "success"
+      ? msg.is_error
+        ? msg.result
+        : undefined
+      : (msg.errors ?? []).join("; ");
+  const trimmed = text?.trim();
+  if (!trimmed) return undefined;
+  return isUsageLimitMessage(trimmed) || isAuthFailureMessage(trimmed)
+    ? trimmed
+    : undefined;
 }
 
 /**

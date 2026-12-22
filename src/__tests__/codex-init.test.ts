@@ -38,8 +38,12 @@ vi.mock("../core/plugin/index.js", () => ({
   getPluginMcpServers: vi.fn(() => ({})),
 }));
 
-const { ensureCodex, initCodexAgent, codexSubprocessEnv } =
-  await import("../backend/codex/init.js");
+const {
+  ensureCodex,
+  initCodexAgent,
+  codexSubprocessEnv,
+  getCodexMissingCredentials,
+} = await import("../backend/codex/init.js");
 const { getState, resetState } = await import("../backend/codex/state.js");
 
 beforeEach(() => {
@@ -438,5 +442,41 @@ describe("codex / initCodexAgent cache invalidation", () => {
     const b = ensureCodex("chatA");
 
     expect(a).not.toBe(b);
+  });
+});
+
+describe("codex / getCodexMissingCredentials (#1445)", () => {
+  it("reports a never-signed-in install and clears once auth.json appears", () => {
+    const home = mkdtempSync(join(tmpdir(), "codex-missing-creds-"));
+    const saved = {
+      TALON_CODEX_KEY: process.env.TALON_CODEX_KEY,
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    };
+    try {
+      process.env.HOME = home;
+      process.env.USERPROFILE = home;
+      delete process.env.TALON_CODEX_KEY;
+      delete process.env.OPENAI_API_KEY;
+      initCodexAgent(
+        { model: "gpt-5-codex", workspace: "/tmp", systemPrompt: "t" } as never,
+        () => 19876,
+        "telegram",
+      );
+      expect(getCodexMissingCredentials()).toMatch(/not signed in/);
+
+      // `codex login` while Talon runs: picked up without a re-init.
+      mkdirSync(join(home, ".codex"));
+      writeFileSync(
+        join(home, ".codex", "auth.json"),
+        JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "x" } }),
+      );
+      expect(getCodexMissingCredentials()).toBeUndefined();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

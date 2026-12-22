@@ -38,6 +38,13 @@ const EFFORTS: ReadonlySet<string> = new Set([
   "xhigh",
 ]);
 
+/**
+ * `list_agents` shows live agents plus those settled in the last this-many
+ * hours unless asked for everything. A chat that has spawned for days built
+ * up 64 entries, and every call put all of them back in the caller's context.
+ */
+const DEFAULT_LIST_RECENT_HOURS = 6;
+
 /** Default and ceiling for `wait_for_agent`, in seconds. */
 const DEFAULT_WAIT_S = 60;
 const MAX_WAIT_S = 120;
@@ -101,6 +108,29 @@ function notFound(id: string): ActionResult {
 function ageOf(record: AgentRecord): string {
   const end = record.endedAt ?? Date.now();
   return `${Math.round((end - record.createdAt) / 1000)}s`;
+}
+
+/**
+ * The agents `list_agents` shows: every live one, plus those settled within
+ * `since_hours` (default {@link DEFAULT_LIST_RECENT_HOURS}); all of them with
+ * `include_all`. Returns how many were left out and the window used.
+ */
+function recentAgents(
+  all: AgentRecord[],
+  body: Record<string, unknown>,
+  now = Date.now(),
+): { records: AgentRecord[]; hidden: number; hours: number } {
+  const requested = Number(body.since_hours);
+  const hours =
+    Number.isFinite(requested) && requested > 0
+      ? requested
+      : DEFAULT_LIST_RECENT_HOURS;
+  if (body.include_all === true) return { records: all, hidden: 0, hours };
+  const cutoff = now - hours * 60 * 60_000;
+  const records = all.filter(
+    (record) => record.endedAt === undefined || record.endedAt >= cutoff,
+  );
+  return { records, hidden: all.length - records.length, hours };
 }
 
 /** One line per agent for `list_agents`. */
@@ -240,17 +270,26 @@ export const agentControlHandlers: SharedActionHandlers = {
   },
 
   list_agents: (body, chatId, _backend, chatKey) => {
-    const records = visible(callerOf(chatId, chatKey));
-    if (records.length === 0) {
+    const all = visible(callerOf(chatId, chatKey));
+    if (all.length === 0) {
       return { ok: true, text: "No sub-agents for this chat." };
     }
+    const { records, hidden, hours } = recentAgents(all, body);
     const caps = getAgentCaps();
+    const header =
+      `Agents (${records.length}${hidden > 0 ? ` of ${all.length}` : ""}, ` +
+      `${agentRegistry.liveCount()} live of ${caps.maxConcurrent} daemon-wide):`;
+    const footer =
+      hidden > 0
+        ? `\n\n${hidden} agent(s) settled more than ${hours}h ago not shown — ` +
+          `pass include_all: true (or a larger since_hours) to list them.`
+        : "";
     return {
       ok: true,
       text:
-        `Agents (${records.length}, ${agentRegistry.liveCount()} live of ` +
-        `${caps.maxConcurrent} daemon-wide):\n\n` +
-        records.map(renderListEntry).join("\n\n"),
+        records.length > 0
+          ? `${header}\n\n${records.map(renderListEntry).join("\n\n")}${footer}`
+          : `${header}${footer}`,
     };
   },
 

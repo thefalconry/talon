@@ -27,6 +27,7 @@ const {
   headroomFromLedger,
   formatHeadroom,
   headroomFromPlan,
+  lapsePlanWindows,
   limitingWindowOf,
   modelInScope,
   resetHeadroomCacheForTest,
@@ -334,6 +335,85 @@ describe("getBackendHeadroom", () => {
     });
     expect(stale.stale).toBe(true);
     expect(stale.headroom).toBeCloseTo(0.9, 5);
+  });
+
+  it("reads a window whose reset has passed as empty, not as its old figure (claude-2, Dec 2026)", async () => {
+    // claude-2's usage endpoint answered 401, so its telemetry kept serving
+    // the 20:55 reading "5h 86%, resets 21:00" — and at 21:50 spawns were
+    // still refused on it.
+    const readAt = Date.UTC(2026, 11, 11, 20, 55);
+    const resetsAt = "2026-12-11T21:00:00Z";
+    getPooledBackend.mockReturnValue({
+      background: {},
+      usage: {
+        getPlanUsage: async () => ({
+          plan: "pro",
+          fetchedAt: readAt,
+          windows: [
+            { label: "5h", percent: 86, resetsAt },
+            { label: "7d", percent: 40, resetsAt: "2026-12-15T00:00:00Z" },
+          ],
+        }),
+      },
+    });
+
+    const before = await getBackendHeadroom("claude-2", "Pro", undefined, {
+      now: readAt,
+    });
+    expect(before.headroom).toBeCloseTo(0.14, 5);
+    expect(before.stale).toBeUndefined();
+
+    const now = Date.UTC(2026, 11, 11, 21, 50);
+    const after = await getBackendHeadroom("claude-2", "Pro", undefined, {
+      now,
+    });
+    // The 5h window rolled over at 21:00: only the 7d one limits now.
+    expect(after.headroom).toBeCloseTo(0.6, 5);
+    expect(after.limiting).toMatchObject({ label: "7d", percent: 40 });
+    expect(after.stale).toBe(true);
+    expect(after.plan?.windows[0]).toMatchObject({
+      label: "5h",
+      percent: 0,
+      lapsed: true,
+    });
+    expect(formatHeadroom(after)).toMatch(/\(stale\)$/);
+  });
+
+  it("applies the reset to a cached reading too", async () => {
+    const calls = { n: 0 };
+    const t0 = Date.UTC(2026, 11, 11, 20, 59, 30);
+    getPooledBackend.mockReturnValue({
+      background: {},
+      usage: {
+        getPlanUsage: async () => {
+          calls.n++;
+          return {
+            fetchedAt: t0,
+            windows: [
+              { label: "5h", percent: 99, resetsAt: "2026-12-11T21:00:00Z" },
+            ],
+          };
+        },
+      },
+    });
+    const full = await getBackendHeadroom("claude-2", "Pro", undefined, {
+      now: t0,
+    });
+    expect(full.headroom).toBeCloseTo(0.01, 5);
+    // 40s later, inside the cache window but past the reset.
+    const reset = await getBackendHeadroom("claude-2", "Pro", undefined, {
+      now: t0 + 40_000,
+    });
+    expect(calls.n).toBe(1);
+    expect(reset.headroom).toBe(1);
+  });
+
+  it("leaves windows that have not reset yet alone", () => {
+    const usage = {
+      fetchedAt: 0,
+      windows: [{ label: "5h", percent: 70, resetsAt: "2026-12-11T21:00:00Z" }],
+    };
+    expect(lapsePlanWindows(usage, Date.UTC(2026, 11, 11, 20, 0))).toBe(usage);
   });
 
   it("reports source 'none' for a backend with neither plan nor budget", async () => {

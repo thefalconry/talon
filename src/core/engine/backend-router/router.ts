@@ -20,8 +20,10 @@
  * routing never boots a cold provider to find out: a backend qualifies when
  * it is pooled with a `background` slot, or when the operator gave it a local
  * budget (`backendBudgets`), which is both an opt-in and the only way it
- * would have a headroom signal. The caller's own backend is always in the
- * running, so there is always an answer.
+ * would have a headroom signal. A pooled backend that reports no credential
+ * at all (`UsageTelemetry.getMissingCredentials`) is not a candidate. The
+ * caller's own backend is always in the running, so there is always an
+ * answer.
  *
  * Never between accounts of one provider. Backends in the caller's account
  * group (the `claude` backend and each extra Claude account) are not
@@ -47,6 +49,7 @@ import {
   formatHeadroom,
   getBackendHeadroom,
   hasBudget,
+  missingCredentialsOf,
   type BackendHeadroom,
 } from "./headroom.js";
 
@@ -154,7 +157,12 @@ function isCandidate(
   // failover or rotation between subscriptions of one provider.
   if (!isRoutingAlternate(id, chatBackendId)) return false;
   const pooled = getPooledBackend(id);
-  if (pooled) return Boolean(pooled.background);
+  if (pooled) {
+    // A backend that was never signed in can only fail: every run there
+    // 401s, opens the breaker, and is picked again once it cools (#1445).
+    if (missingCredentialsOf(pooled.usage)) return false;
+    return Boolean(pooled.background);
+  }
   return hasBudget(config, id);
 }
 

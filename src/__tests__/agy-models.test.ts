@@ -23,6 +23,7 @@ const {
   resolveModel,
   getModelInfo,
   getDefaultModelId,
+  resolveDefaultModelId,
   getProviders,
   getProviderModels,
   getSettingsPresentation,
@@ -193,6 +194,28 @@ describe("agy models — resolution", () => {
 
   it("defaults to the Flash-High Gemini", () => {
     expect(getDefaultModelId()).toBe("gemini-3.8-flash-high");
+  });
+
+  it("falls back to the first listed model once agy retires the default", async () => {
+    // agy builds that dropped gemini-3.8-flash-* rejected every spawn that
+    // ran on the built-in default ("model ... is not recognized").
+    stubModelsOutput(
+      "Fetching available models...\n" +
+        "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n" +
+        "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n",
+    );
+    expect(await resolveDefaultModelId()).toBe("gemini-4-hydrogen-high");
+    expect(getDefaultModelId()).toBe("gemini-4-hydrogen-high");
+  });
+
+  it("keeps the built-in default while the catalog still lists it", async () => {
+    stubModelsOutput(TSV_144);
+    expect(await resolveDefaultModelId()).toBe("gemini-3.8-flash-high");
+  });
+
+  it("keeps the built-in default when the catalog is empty", async () => {
+    stubModelsOutput("");
+    expect(await resolveDefaultModelId()).toBe("gemini-3.8-flash-high");
   });
 });
 
