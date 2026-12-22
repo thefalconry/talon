@@ -1114,15 +1114,20 @@ jobs:
         with:
           node-version: 24
 
-      # --package-lock-only audits straight from the lockfile — the
-      # advisory check doesn't need a node_modules install.
-      - name: Audit production dependencies (fail on high)
-        # What ships to users: a high-severity advisory blocks the merge.
-        run: npm audit --omit=dev --audit-level=high --package-lock-only
-
-      - name: Audit all dependencies (fail on critical)
-        # Dev tooling never ships, but it runs in CI; keep the old bar.
-        run: npm audit --audit-level=critical --package-lock-only
+      # Audits straight from the lockfile, no install. A PR or queue entry
+      # fails on advisories it adds; one already on its base is a warning, so
+      # a newly published advisory doesn't stop every merge. Push and nightly
+      # runs have no base and fail on any (.github/scripts/audit-gate.mjs).
+      - name: Audit dependencies (production at high, all at critical)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            node .github/scripts/audit-gate.mjs --base "$BASE_SHA"
+          else
+            node .github/scripts/audit-gate.mjs
+          fi
 
   # ── Secret scanning ───────────────────────────────────────────
   # Catches hardcoded credentials anywhere in the working tree —
