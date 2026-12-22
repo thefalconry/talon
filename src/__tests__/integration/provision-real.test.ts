@@ -287,7 +287,15 @@ describe.skipIf(!REAL_PLAYWRIGHT)("playwright real provisioning", () => {
           const snapshot = await mcp.callText("browser_snapshot", {});
           expect(snapshot).toContain("talon-provision-ci");
         },
-        { ...SESSION, extraEnv: { PLAYWRIGHT_BROWSERS_PATH: browsers } },
+        {
+          ...SESSION,
+          extraEnv: {
+            PLAYWRIGHT_BROWSERS_PATH: browsers,
+            // Playwright's launch log goes to stderr, which a failure prints.
+            // Without it a hung launch is only "Request timed out" (#1424).
+            DEBUG: "pw:browser",
+          },
+        },
       );
 
       rmSync(home, RM_HOME);
