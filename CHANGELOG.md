@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.42.2](https://github.com/thefalconry/talon/compare/v5.42.1...v5.42.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** move parse5 to 8.1.1 (GHSA-wp8c-jm64-5g84) ([#1493](https://github.com/thefalconry/talon/issues/1493)) ([3e483bd](https://github.com/thefalconry/talon/commit/3e483bdadf137e58811ea230d14dce0cba1a51fa))
+
 ## [5.42.1](https://github.com/thefalconry/talon/compare/v5.42.0...v5.42.1) (2026-12-14)
 
 
