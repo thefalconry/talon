@@ -322,6 +322,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           # Same change set the `changes` job classified (renames on both sides).
@@ -329,7 +330,12 @@ jobs:
             --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
           # Freshest map from main; the committed copy is the fallback.
           node scripts/tia.mjs --refresh || echo "::warning::Could not fetch the test-impact map from main; using the committed copy"
-          node scripts/tia.mjs --files "$RUNNER_TEMP/changed.txt" > "$RUNNER_TEMP/tia-tests.txt"
+          # The base commit tells a release's version bump from a dependency
+          # change. The checkout is the merge result, so compare it with the
+          # merge's own first parent; without it the full suite runs.
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA" || true
+          base=$(git rev-parse --verify --quiet "HEAD^1" || echo "$BASE_SHA")
+          node scripts/tia.mjs --files "$RUNNER_TEMP/changed.txt" --base-sha "$base" > "$RUNNER_TEMP/tia-tests.txt"
 
       - name: Run impacted tests
         if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request' && needs.changes.outputs.full != 'true'

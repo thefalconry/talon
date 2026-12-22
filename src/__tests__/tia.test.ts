@@ -3,7 +3,13 @@
  * throwaway fixture repo (a map + a fake change set → expected selection).
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,6 +32,7 @@ const TESTS: Record<string, string> = {
   "src/__tests__/delta.test.ts": "import '../core/delta';",
   "src/__tests__/spawner.test.ts":
     "spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts']);",
+  "src/__tests__/reader.test.ts": "readFileSync('package.json');",
   "src/__tests__/tia.test.ts": "",
 };
 
@@ -97,12 +104,57 @@ function plain(changed: string[]): string {
   );
 }
 
+const VERSION_FILES = [
+  "package.json",
+  "package-lock.json",
+  "apps/node/version.txt",
+];
+
+/** Commit the version files at 1.0.0; `bump()` moves only Talon's version. */
+function versionedRepo(): { base: string; bump: () => void } {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  const write = (version: string) => {
+    mkdirSync(join(root, "apps/node"), { recursive: true });
+    const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+    writeFileSync(
+      join(root, "package.json"),
+      json({ name: "talon", version, dependencies: { dep: "^1.0.0" } }),
+    );
+    writeFileSync(
+      join(root, "package-lock.json"),
+      json({
+        name: "talon",
+        version,
+        packages: {
+          "": { version, dependencies: { dep: "^1.0.0" } },
+          "node_modules/dep": { version: "1.0.0" },
+        },
+      }),
+    );
+    writeFileSync(join(root, "apps/node/version.txt"), `${version} # marker\n`);
+  };
+  write("4.0.0");
+  git("init", "-q");
+  git("add", "-A");
+  git(
+    ...["-c", "user.name=t", "-c", "user.email=t@example.com"],
+    ...["commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "base"],
+  );
+  return { base: git("rev-parse", "HEAD"), bump: () => write("4.0.1") };
+}
+
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "tia-fixture-"));
   for (const [t, body] of Object.entries(TESTS)) {
     mkdirSync(dirname(join(root, t)), { recursive: true });
     writeFileSync(join(root, t), body);
   }
+  mkdirSync(join(root, "src/core"), { recursive: true });
+  writeFileSync(
+    join(root, "src/core/alpha.ts"),
+    'import pkg from "../../package.json" with { type: "json" };\n',
+  );
   writeMap("2026-09-28T00:00:00.000Z");
 });
 
@@ -174,6 +226,57 @@ describe("tia selection", () => {
     expect(d.full).toBe(true);
     expect(d.reason).toContain(file);
     expect(d.selected).toHaveLength(d.total);
+  });
+
+  it("treats a release's version bump as a change to the modules that read it", () => {
+    const { base, bump } = versionedRepo();
+    bump();
+    const d = tia(VERSION_FILES, ["--base-sha", base]);
+    expect(d.full).toBe(false);
+    expect(d.reason).toContain("version");
+    // alpha imports package.json; reader.test.ts names the file itself; a
+    // changed src module always brings the spawners.
+    expect(d.selected).toEqual(
+      [
+        ...SMOKE,
+        "src/__tests__/alpha.test.ts",
+        "src/__tests__/reader.test.ts",
+        "src/__tests__/spawner.test.ts",
+      ].sort(),
+    );
+  });
+
+  it.each([
+    [
+      "a dependency's range",
+      "package.json",
+      '"dep": "^1.0.0"',
+      '"dep": "^2.0.0"',
+    ],
+    [
+      "a locked version",
+      "package-lock.json",
+      '"version": "1.0.0"',
+      '"version": "1.0.1"',
+    ],
+    ["the rest of version.txt", "apps/node/version.txt", "# marker", "# other"],
+  ])(
+    "still runs the full suite when a release bump also changes %s",
+    (_what, file, from, to) => {
+      const { base, bump } = versionedRepo();
+      bump();
+      const path = join(root, file);
+      const before = readFileSync(path, "utf8");
+      expect(before).toContain(from);
+      writeFileSync(path, before.replace(from, to));
+      expect(tia(VERSION_FILES, ["--base-sha", base]).full).toBe(true);
+    },
+  );
+
+  it("runs the full suite when it can't read the base", () => {
+    versionedRepo().bump();
+    expect(tia(VERSION_FILES, ["--base-sha", "0".repeat(40)]).full).toBe(true);
+    expect(tia(VERSION_FILES).full).toBe(true);
   });
 
   it("falls back to the full suite for a non-TS asset under src/", () => {
