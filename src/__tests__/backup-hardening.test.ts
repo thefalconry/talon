@@ -5,7 +5,7 @@
  * palace part actually being applied.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   chmodSync,
   existsSync,
@@ -41,6 +41,22 @@ import { partPath, writeManifest } from "../core/backup/store.js";
 import { discoverTargets, type TargetDeps } from "../core/backup/targets.js";
 import { uploadSnapshot } from "../core/backup/upload.js";
 import type { BackupSettings, Manifest } from "../core/backup/types.js";
+
+// Each snapshot, check and restore here derives several keys, and at the
+// production cost (N = 2^17) that was nearly all of this file's 47 s. Run the
+// same scrypt at N = 2^10: the recorded parameters, the salts and every
+// signature check stay real. backup-encryption.test.ts keeps the full cost.
+vi.mock("node:crypto", async (importActual) => {
+  const actual = await importActual<typeof import("node:crypto")>();
+  const scrypt = (
+    password: string,
+    salt: Buffer,
+    length: number,
+    options: import("node:crypto").ScryptOptions,
+    done: (err: Error | null, key: Buffer) => void,
+  ) => actual.scrypt(password, salt, length, { ...options, N: 2 ** 10 }, done);
+  return { ...actual, scrypt };
+});
 
 const POSIX = process.platform !== "win32";
 const copyDatabase = (dest: string) =>

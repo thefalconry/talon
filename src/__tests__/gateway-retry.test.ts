@@ -16,7 +16,7 @@
  *   5. TalonError.retryAfterMs is plumbed through classify.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ── Mocks (before any dynamic import) ─────────────────────────────────────
 
@@ -63,15 +63,12 @@ vi.mock("write-file-atomic", () => ({
   default: { sync: vi.fn() },
 }));
 
-// ── Real p-retry (we want to exercise the actual retry logic with fast
-//    timeouts — no mocking needed since we use very short delays).
-//    We DO NOT mock p-retry; instead tests that would be slow use
-//    non-retryable errors so they return immediately, and retryable-path
-//    tests are designed to succeed on a subsequent attempt.
+// ── Real p-retry: we want to exercise the actual retry logic, so it is NOT
+//    mocked. Its backoff (1 s, then 2 s) runs on fake timers instead.
 
 // ── Dynamic import ─────────────────────────────────────────────────────────
 
-const { withRetry } = await import("../core/engine/gateway.js");
+const gateway = await import("../core/engine/gateway.js");
 import { TalonError, classify } from "../core/errors.js";
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -96,8 +93,25 @@ function talonErr(
   });
 }
 
+/**
+ * withRetry() on fake timers, stepped past both backoffs (1 s + 2 s) and no
+ * further: a longer wait leaves the call pending and fails the test.
+ */
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  const settled = Promise.allSettled([gateway.withRetry(fn)]);
+  await vi.advanceTimersByTimeAsync(4_000);
+  const [result] = await settled;
+  if (result.status === "rejected") throw result.reason;
+  return result.value;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────
