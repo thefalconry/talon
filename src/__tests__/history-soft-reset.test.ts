@@ -160,6 +160,10 @@ describe("history_chat_state migration is additive", () => {
   it("applying the schema to a pre-existing database keeps its rows", () => {
     const path = join(dir, "old.db");
     const old = new DatabaseSync(path);
+    // The whole schema runs twice, one implicit transaction per statement;
+    // syncing each to disk took over 15 s on Windows runners. This test is
+    // about rows, not durability.
+    old.exec("PRAGMA synchronous = OFF");
     // The shape history_messages shipped with before this change.
     old.exec(`CREATE TABLE history_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL,
