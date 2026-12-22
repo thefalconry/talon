@@ -137,10 +137,9 @@ function versionedRepo(): { base: string; bump: () => void } {
   write("4.0.0");
   git("init", "-q");
   git("add", "-A");
-  git(
-    ...["-c", "user.name=t", "-c", "user.email=t@example.com"],
-    ...["commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "base"],
-  );
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@example.com");
+  git("commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "base");
   return { base: git("rev-parse", "HEAD"), bump: () => write("4.0.1") };
 }
 
