@@ -71,13 +71,54 @@ export function decodeText(buffer: Buffer, contentType: string): string {
   }
 }
 
-/** Extract readable text from HTML using cheerio (proper DOM parser). */
+/** Elements whose content is not part of the page's readable text. */
+const NON_CONTENT = new Set([
+  "script",
+  "style",
+  "noscript",
+  "iframe",
+  "svg",
+  "nav",
+  "footer",
+  "header",
+]);
+
+/**
+ * Extract readable text from HTML using cheerio (proper DOM parser).
+ *
+ * The page is untrusted and this runs on the daemon's event loop, so the tree
+ * is walked once with an explicit stack. Cheerio's selectors, `.remove()` and
+ * `.text()` take quadratic time or overflow the call stack on deeply nested or
+ * very wide pages: 96,000 empty `<nav>` elements used to block for 19 seconds.
+ */
 export function extractText(html: string, maxLength = 8000): string {
-  const $ = cheerio.load(html);
-  // Remove non-content elements
-  $("script, style, noscript, iframe, svg, nav, footer, header").remove();
-  // Get text content, normalize whitespace
-  const text = $("body").text().replace(/\s+/g, " ").trim();
+  const root = cheerio.load(html).root()[0];
+  const documentElement = root?.children.find(
+    (node) => "name" in node && node.name === "html",
+  );
+  const body =
+    documentElement && "children" in documentElement
+      ? documentElement.children.find(
+          (node) => "name" in node && node.name === "body",
+        )
+      : undefined;
+  if (!body) return "";
+
+  const parts: string[] = [];
+  const stack = [body];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (node.type === "text") {
+      parts.push(node.data);
+    } else if (
+      "children" in node &&
+      !("name" in node && NON_CONTENT.has(node.name))
+    ) {
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        stack.push(node.children[i]!);
+      }
+    }
+  }
+  const text = parts.join("").replace(/\s+/g, " ").trim();
   return text.slice(0, maxLength);
 }
 
