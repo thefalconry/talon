@@ -538,7 +538,7 @@ describe("restore round-trip", () => {
       m,
       m.userHome,
     );
-    await restoreSnapshot({
+    const report = await restoreSnapshot({
       id: manifest.id,
       settings: SETTINGS,
       home: newHome,
@@ -550,6 +550,8 @@ describe("restore round-trip", () => {
     expect(
       existsSync(join(newUser, "code", "local-plugin", "package.json")),
     ).toBe(true);
+    // No transcripts travelled, and the restore must say so (#1512).
+    expect(report.sessionStores).toBe(false);
   });
 
   it("refuses to clone a snapshot with no origin before replacing anything", async () => {
@@ -663,6 +665,7 @@ describe("restore round-trip", () => {
       join(newUser, "code", "local-plugin", "src"),
     );
     expect(report.configRewritten).toBe(true);
+    expect(report.sessionStores).toBe(true);
   });
 });
 
