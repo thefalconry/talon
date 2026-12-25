@@ -182,7 +182,7 @@ export async function checkpointOnVersionChange(
       // The daemon is down until this returns, so only what a migration
       // can touch goes in: state and the database. Backend transcripts run
       // to gigabytes and would hold the boot for minutes. The scheduled
-      // backups do not hold them either yet (#1512).
+      // backups hold the ones a chat can still resume.
       settings: { ...options.settings, includeSessions: false },
       ...(options.home === undefined ? {} : { home, userHome: null }),
       // Read-only: the copy is the database exactly as the previous

@@ -69,7 +69,9 @@ import {
 import { passphraseFilePath, resolvePassphrase } from "./passphrase.js";
 import { discoverPlugins } from "./sources/plugins.js";
 import {
+  discoverResumableRoots,
   discoverSessionRoots,
+  type ResumableSessions,
   type SourceContext,
 } from "./sources/sessions.js";
 import {
@@ -126,6 +128,12 @@ export type BuildOptions = {
    * relocate those if it knows the home they were recorded under.
    */
   originUserHome?: string;
+  /**
+   * Archive only these sessions' transcripts. Used when `userHome` is not
+   * in play: the daemon's scheduler runs often, and the full stores run to
+   * gigabytes, most of it history no chat can resume.
+   */
+  resumable?: ResumableSessions;
 };
 
 // ── Archive writing ─────────────────────────────────────────────────────────
@@ -581,8 +589,12 @@ async function buildSessionsPart(
   dir: string,
   ctx: SourceContext,
   passphrase: string | null,
+  resumable: ResumableSessions | undefined,
 ): Promise<{ part: SnapshotPart; collected: CollectedExternal } | null> {
-  const roots = await discoverSessionRoots(ctx);
+  const roots =
+    !ctx.userHome && resumable
+      ? await discoverResumableRoots(ctx.home, resumable)
+      : await discoverSessionRoots(ctx);
   const trees = await collectExternal(roots.filter((r) => !r.sqlite));
   const traces = await collectTree(
     join(ctx.home, "data", "traces"),
@@ -749,7 +761,12 @@ export async function buildSnapshot(options: BuildOptions): Promise<Manifest> {
     const external = [...plugins.external];
 
     if (options.settings.includeSessions) {
-      const sessions = await buildSessionsPart(dir, ctx, passphrase);
+      const sessions = await buildSessionsPart(
+        dir,
+        ctx,
+        passphrase,
+        options.resumable,
+      );
       if (sessions) {
         parts.push(sessions.part);
         includes.push(...sessions.collected.includes);

@@ -84,7 +84,7 @@ export type ExternalRoot = {
   root: string;
   source: string;
   /** How a clone relocates it. */
-  kind: "claude-project" | "session-store" | "plugin";
+  kind: "claude-project" | "claude-session" | "session-store" | "plugin";
   /** A SQLite file captured via `VACUUM INTO`, not copied byte-wise. */
   sqlite?: boolean;
 };

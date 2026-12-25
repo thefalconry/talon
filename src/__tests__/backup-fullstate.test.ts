@@ -554,6 +554,87 @@ describe("restore round-trip", () => {
     expect(report.sessionStores).toBe(false);
   });
 
+  /** A daemon snapshot: names the home, and which sessions chats are on. */
+  const resumableSnapshot = (m: Machine, ids: string[]) =>
+    buildSnapshot({
+      kind: "backup",
+      settings: SETTINGS,
+      home: m.home,
+      copyDatabase,
+      originUserHome: m.userHome,
+      resumable: { userHome: m.userHome, env: {}, ids },
+    });
+
+  it("restores resumable transcripts and leaves the ones it did not capture alone", async () => {
+    const m = machine();
+    const slug = claudeProjectSlug(join(m.home, "workspace"));
+    const project = join(m.userHome, ".claude", "projects", slug);
+    write(join(project, "sess-1", "subagents", "a.jsonl"), "side\n");
+    write(join(project, "old.jsonl"), "history\n");
+
+    // An id with no transcript on disk must not fail the snapshot.
+    const manifest = await resumableSnapshot(m, ["sess-1", "long-gone"]);
+    const roots = (manifest.external ?? [])
+      .map((r) => r.root)
+      .filter((r) => r.startsWith("sessions/"));
+    expect(roots).toEqual([
+      `sessions/claude/${slug}/sess-1`,
+      `sessions/claude/${slug}/sess-1.jsonl`,
+    ]);
+
+    write(join(project, "sess-1.jsonl"), "damaged\n");
+    rmSync(join(project, "sess-1"), { recursive: true });
+    const report = await restoreSnapshot({
+      id: manifest.id,
+      settings: SETTINGS,
+      home: m.home,
+      userHome: m.userHome,
+      env: {},
+      skipCheckpoint: true,
+    });
+    expect(readFileSync(join(project, "sess-1.jsonl"), "utf8")).toContain("hi");
+    expect(
+      readFileSync(join(project, "sess-1", "subagents", "a.jsonl"), "utf8"),
+    ).toBe("side\n");
+    // Not in the snapshot, so the restore must not touch it.
+    expect(readFileSync(join(project, "old.jsonl"), "utf8")).toBe("history\n");
+    expect(report.sessionStores).toBe(true);
+  });
+
+  it("clones a resumable transcript under the new home's project name", async () => {
+    const m = machine();
+    const manifest = await resumableSnapshot(m, ["sess-2"]);
+    const newUser = join(m.root, "newuser");
+    const newHome = join(newUser, ".talon");
+    const { cpSync } = await import("node:fs");
+    cpSync(
+      join(m.home, "backups", manifest.id),
+      join(newHome, "backups", manifest.id),
+      { recursive: true },
+    );
+    await restoreSnapshot({
+      id: manifest.id,
+      settings: SETTINGS,
+      home: newHome,
+      userHome: newUser,
+      env: {},
+      clone: true,
+      skipCheckpoint: true,
+    });
+    const slug = claudeProjectSlug(join(newHome, "workspace"));
+    expect(
+      existsSync(
+        join(
+          newUser,
+          ".claude",
+          "projects",
+          `${slug}-products-x`,
+          "sess-2.jsonl",
+        ),
+      ),
+    ).toBe(true);
+  });
+
   it("refuses to clone a snapshot with no origin before replacing anything", async () => {
     const m = machine();
     const { manifest, newUser, newHome } = await schedulerStyleOnNewMachine(m);

@@ -32,6 +32,7 @@ import { bus } from "../bus/index.js";
 import { log, logError } from "../../util/log.js";
 import { userHome } from "../../util/fs-path.js";
 import { dirs } from "../../util/paths.js";
+import { getAllSessions } from "../../storage/sessions.js";
 import { passphraseProblem } from "./passphrase.js";
 import { buildSnapshot } from "./snapshot.js";
 import { listLocalManifests, pruneLocal, reconcileIndex } from "./store.js";
@@ -58,9 +59,17 @@ export type RunRequest = {
   localOnly?: boolean;
 };
 
+/** Session ids the chats are on: the transcripts a restore needs to resume. */
+function resumableSessionIds(): string[] {
+  return getAllSessions().flatMap(({ info }) =>
+    info.sessionId ? [info.sessionId] : [],
+  );
+}
+
 /** Test seam: the expensive collaborators, swappable in unit tests. */
 export const _backupDeps = {
   build: buildSnapshot,
+  sessionIds: resumableSessionIds,
   keyProblem: (settings: BackupSettings) => passphraseProblem(settings),
   discover: discoverTargets,
   upload: uploadSnapshot,
@@ -160,6 +169,13 @@ async function executeRun(request: RunRequest): Promise<Manifest> {
       // outside it — but the manifest must still say which machine it
       // came from, or `restore --clone` cannot relocate its plugin paths.
       originUserHome: userHome(),
+      // The full stores are too large to copy at every interval, so only
+      // the transcripts a chat can still resume travel (#1512).
+      resumable: {
+        userHome: userHome(),
+        env: process.env,
+        ids: _backupDeps.sessionIds(),
+      },
     });
     state.lastRunAt = Date.now();
     state.lastSnapshotId = manifest.id;
