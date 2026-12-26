@@ -119,18 +119,17 @@
     "@types/qrcode": "^1.5.6",
     "baileys": "^7.0.0-rc14",
     "big-integer": "^1.6.52",
-    "cheerio": "^1.2.0",
     "croner": "^11.0.0",
     "cross-spawn": "^7.1.2",
     "discord.js": "^14.16.3",
     "file-type": "^22.0.1",
     "grammy": "^1.45.1",
-    "link-preview-js": "^5.0.0",
     "liquidjs": "^10.27.0",
     "marked": "^18.0.0",
     "mem0ai": "^3.0.13",
     "openai": "^7.5.0",
     "p-retry": "^9.0.0",
+    "parse5": "^8.1.1",
     "picocolors": "^1.1.1",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",
@@ -165,14 +164,12 @@
       "zod": "^4.6.6"
     },
     "ip-address": "^10.1.1",
-    "css-what": "^8.1.0",
     "fast-uri": "^3.1.2",
-    "link-preview-js": "^5.0.0",
     "mem0ai": {
       "zod": "^4.6.6"
     },
     "cross-spawn": "$cross-spawn",
-    "parse5": "^8.1.1",
+    "htmlparser2": "^12.0.0",
     "tar": "^8.1.0",
     "ws": "^8.22.3"
   }
