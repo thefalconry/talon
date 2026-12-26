@@ -5,8 +5,8 @@
  * trusted on their own.
  */
 
-import * as cheerio from "cheerio";
 import { fileTypeFromBuffer } from "file-type";
+import { htmlBody, htmlText, parseHtml } from "./html.js";
 
 /** Binary categories whose content Talon validates against magic bytes. */
 export type BinaryKind = "image" | "pdf" | "zip";
@@ -83,42 +83,11 @@ const NON_CONTENT = new Set([
   "header",
 ]);
 
-/**
- * Extract readable text from HTML using cheerio (proper DOM parser).
- *
- * The page is untrusted and this runs on the daemon's event loop, so the tree
- * is walked once with an explicit stack. Cheerio's selectors, `.remove()` and
- * `.text()` take quadratic time or overflow the call stack on deeply nested or
- * very wide pages: 96,000 empty `<nav>` elements used to block for 19 seconds.
- */
+/** Extract the readable text of an HTML page, whitespace collapsed. */
 export function extractText(html: string, maxLength = 8000): string {
-  const root = cheerio.load(html).root()[0];
-  const documentElement = root?.children.find(
-    (node) => "name" in node && node.name === "html",
-  );
-  const body =
-    documentElement && "children" in documentElement
-      ? documentElement.children.find(
-          (node) => "name" in node && node.name === "body",
-        )
-      : undefined;
+  const body = htmlBody(parseHtml(html));
   if (!body) return "";
-
-  const parts: string[] = [];
-  const stack = [body];
-  for (let node = stack.pop(); node; node = stack.pop()) {
-    if (node.type === "text") {
-      parts.push(node.data);
-    } else if (
-      "children" in node &&
-      !("name" in node && NON_CONTENT.has(node.name))
-    ) {
-      for (let i = node.children.length - 1; i >= 0; i--) {
-        stack.push(node.children[i]!);
-      }
-    }
-  }
-  const text = parts.join("").replace(/\s+/g, " ").trim();
+  const text = htmlText(body, NON_CONTENT).replace(/\s+/g, " ").trim();
   return text.slice(0, maxLength);
 }
 
