@@ -14,7 +14,9 @@
  * reuse it, so a claim whose answer was lost can't spend a second reset.
  *
  * A reset is one-off and irreversible. Nothing here is reachable from an
- * agent tool; the only caller is a confirm button a human presses.
+ * agent tool; the callers are a confirm button a human presses and the
+ * expiry monitor (core/background/pulse/reset-redeemer.ts), which spends a
+ * reset only when it would otherwise be lost.
  */
 
 import { randomUUID } from "node:crypto";
@@ -143,15 +145,16 @@ function usable(grant: ResetStatus["grants"][number], now: number): boolean {
 /**
  * The grant a claim should spend: the server's `next_grant_id` when that
  * grant is usable, else the usable grant that expires soonest (a grant with
- * no deadline goes last).
+ * no deadline goes last). `soonestExpiry` ignores the server's choice.
  */
 export function pickGrant(
   status: ResetStatus,
   now = Date.now(),
+  soonestExpiry = false,
 ): ResetStatus["grants"][number] | undefined {
   const candidates = status.grants.filter((g) => usable(g, now));
   const next = candidates.find((g) => g.id === status.nextGrantId);
-  if (next) return next;
+  if (next && !soonestExpiry) return next;
   const deadline = (g: { endsAt?: string }) => {
     const t = g.endsAt ? Date.parse(g.endsAt) : NaN;
     return Number.isFinite(t) ? t : Infinity;
@@ -177,6 +180,7 @@ async function oauthToken(configDir?: string): Promise<string | undefined> {
 export async function getBankedResetOffer(
   now = Date.now(),
   configDir?: string,
+  options?: { soonestExpiry?: boolean },
 ): Promise<BankedResetOffer | undefined> {
   const token = await oauthToken(configDir);
   if (!token) return undefined;
@@ -191,7 +195,7 @@ export async function getBankedResetOffer(
     }
     const status = parseResetStatus(await res.json());
     if (!status) return undefined;
-    const grant = pickGrant(status, now);
+    const grant = pickGrant(status, now, options?.soonestExpiry);
     if (!grant) return undefined;
     const { paused: _p, usableNow: _u, ...clean } = grant;
     const totalResetsLeft = status.grants
