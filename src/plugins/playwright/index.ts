@@ -121,9 +121,9 @@ export function createPlaywrightPlugin(config: {
       args.push("--headless");
     }
 
-    if (browser !== "chromium") {
-      args.push("--browser", browser);
-    }
+    // Always explicit: without it the server launches the system's Google
+    // Chrome, not the Chromium build Talon provisioned.
+    args.push("--browser", browser);
   }
 
   return {

@@ -75,4 +75,18 @@ describe("playwright plugin — endpoint mode MCP config", () => {
     expect(existsSync(files.playwrightMcpConfig)).toBe(false);
     expect(plugin.mcpServer?.args).not.toContain("--config");
   });
+
+  it.each([undefined, "chromium", "firefox"])(
+    "names the browser it launches (%s)",
+    async (browser) => {
+      const root = await mkdtemp(join(tmpdir(), "talon-pw-"));
+      const { createPlaywrightPlugin } = await importPlaywrightFor(root);
+
+      const args = createPlaywrightPlugin({ browser }).mcpServer?.args ?? [];
+
+      // Left out, the server falls back to the system's Google Chrome.
+      expect(args[args.indexOf("--browser") + 1]).toBe(browser ?? "chromium");
+      expect(args).toContain("--browser");
+    },
+  );
 });
