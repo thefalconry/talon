@@ -42,6 +42,9 @@ function dockerRequest(
     const req = request(
       {
         socketPath: socketPath(),
+        // One connection per call. A pooled one can be dead by the next call
+        // (the engine restarted, or closed it as idle) and fails with EPIPE.
+        agent: false,
         path,
         method,
         headers: body ? { "Content-Type": "application/json" } : {},
