@@ -106,7 +106,16 @@ export type RestoreReport = {
   databaseReplaced: boolean;
   /** A clone rewrote config.json's paths for this machine. */
   configRewritten?: boolean;
+  /** The snapshot carried at least one backend session store. */
+  sessionStores: boolean;
 };
+
+/** Whether `manifest` archives any backend's transcripts (traces don't count). */
+function hasSessionStores(manifest: Manifest): boolean {
+  return (manifest.external ?? []).some((root) =>
+    root.root.startsWith("sessions/"),
+  );
+}
 
 export function restorePendingPath(home: string = dirs.root): string {
   return join(home, "restore-pending.json");
@@ -441,6 +450,7 @@ async function applyStaged(
     written: {},
     removed: 0,
     databaseReplaced: false,
+    sessionStores: hasSessionStores(manifest),
   };
   for (const root of rootsToApply(manifest)) {
     const stagedRoot = join(staging, ...root.split("/"));
@@ -664,6 +674,13 @@ export async function restoreSnapshot(
       `file(s) written, ${report.removed} removed` +
       (report.databaseReplaced ? ", database replaced" : ""),
   );
+  if (!report.sessionStores) {
+    logWarn(
+      "backup",
+      `Snapshot ${manifest.id} holds no session transcripts: chats whose ` +
+        `transcript is not already on this machine cannot resume`,
+    );
+  }
   return report;
 }
 
