@@ -12,8 +12,9 @@
  *   TALON_PROVISION_GITHUB_TAG        canary override for the image tag
  *
  * Scenarios mirror the provisioner's real-life duties: fresh install →
- * live MCP handshake, self-heal from a gutted site-packages, and a
- * genuine 3.3.6 → pin upgrade with the palace migration wired through.
+ * live MCP handshake, repair of an install that can't store memories,
+ * self-heal from a gutted site-packages, and a genuine 3.3.6 → pin
+ * upgrade with the palace migration wired through.
  */
 
 import { describe, it, expect } from "vitest";
@@ -29,6 +30,7 @@ import {
 } from "../../core/plugin/provision.js";
 import {
   provisionMempalace,
+  MEMPALACE_CONSTRAINTS,
   MEMPALACE_PINNED_VERSION,
 } from "../../plugins/mempalace/provision.js";
 import { createMempalacePlugin } from "../../plugins/mempalace/index.js";
@@ -39,6 +41,7 @@ import {
   currentRuntime,
   talonSelfInvocation,
   withPluginMcp,
+  type McpProbeSession,
 } from "./mcp-stdio-probe.js";
 import {
   provisionGithubMcp,
@@ -80,6 +83,9 @@ async function resolveTarget(): Promise<string> {
 /** A memory stored through MCP and expected back from search, verbatim. */
 const MEMORY = "The provisioning canary bumps pins only when green.";
 
+/** Stored after the repair, to show the palace takes new memories again. */
+const REPAIRED_MEMORY = "The repair replaced the tokenizers package.";
+
 /**
  * Every MCP session below runs under Talon's `_mcp-launch` supervisor on
  * the runtime executing this file — the production chain for a source
@@ -101,7 +107,7 @@ describe("runtime under test", () => {
 
 describe.skipIf(!REAL)("mempalace real provisioning", () => {
   it(
-    "fresh install → pinned version → live MCP handshake → self-heal",
+    "fresh install → pinned version → live MCP handshake → repair → self-heal",
     { timeout: 2 * INSTALL_TIMEOUT },
     async () => {
       const target = await resolveTarget();
@@ -163,6 +169,59 @@ describe.skipIf(!REAL)("mempalace real provisioning", () => {
       const ledgered = await provisionMempalace(opts, deps);
       expect(ledgered.actions, detail(ledgered)).toHaveLength(0);
 
+      // Put the venv in the state installs made from 15 Dec 2026 were left in
+      // (tokenizers 1.x): it still starts, but storing a memory fails. When
+      // that stops failing, chromadb supports tokenizers 1.x: drop the cap.
+      const breakIt = await runStep(
+        python,
+        ["-m", "pip", "install", "tokenizers==1.0.0"],
+        { timeoutMs: INSTALL_TIMEOUT },
+      );
+      expect(breakIt.ok, stepDetail(breakIt)).toBe(true);
+      const talk = <T>(fn: (mcp: McpProbeSession) => Promise<T>): Promise<T> =>
+        withPluginMcp(
+          createMempalacePlugin({ pythonPath: python, palacePath: palace }),
+          fn,
+          { ...SESSION, timeoutMs: 10 * 60_000 },
+        );
+      const add = (mcp: McpProbeSession, content: string): Promise<string> =>
+        mcp
+          .callText("mempalace_add_drawer", {
+            wing: "talon-ci",
+            room: "decisions",
+            content,
+          })
+          .catch(String);
+      if (target === MEMPALACE_PINNED_VERSION) {
+        const refused = await talk((mcp) => add(mcp, "Lost to tokenizers 1."));
+        expect(refused).not.toContain('"success": true');
+        expect(refused).toContain("enable_truncation");
+      }
+
+      // The next start repairs it; the older memory is still there, a new one
+      // can be stored, and the pass after that has nothing to do.
+      const repaired = await provisionMempalace(opts, deps);
+      expect(repaired.status, detail(repaired)).toBe("ready");
+      expect(repaired.version).toBe(target);
+      expect(repaired.actions.join(" ")).toContain("repaired mempalace");
+      await talk(async (mcp) => {
+        expect(
+          await mcp.callText("mempalace_search", {
+            query: "when does the canary bump pins",
+            limit: 3,
+          }),
+        ).toContain(MEMORY);
+        expect(await add(mcp, REPAIRED_MEMORY)).toContain('"success": true');
+        expect(
+          await mcp.callText("mempalace_search", {
+            query: "what did the repair replace",
+            limit: 3,
+          }),
+        ).toContain(REPAIRED_MEMORY);
+      });
+      const settled = await provisionMempalace(opts, deps);
+      expect(settled.actions, detail(settled)).toHaveLength(0);
+
       // Self-heal: gut site-packages and expect a working reinstall.
       const purelib = await runStep(
         python,
@@ -213,9 +272,11 @@ describe.skipIf(!REAL)("mempalace real provisioning", () => {
         { timeoutMs: 120_000 },
       );
       expect(venv.ok, stepDetail(venv)).toBe(true);
+      // Those deployments predate tokenizers 1.x; one that has it is broken and
+      // is repaired before boot instead (covered above).
       const old = await runStep(
         python,
-        ["-m", "pip", "install", "mempalace==3.3.6"],
+        ["-m", "pip", "install", ...MEMPALACE_CONSTRAINTS, "mempalace==3.3.6"],
         { timeoutMs: INSTALL_TIMEOUT },
       );
       expect(old.ok, stepDetail(old)).toBe(true);
@@ -287,7 +348,15 @@ describe.skipIf(!REAL_PLAYWRIGHT)("playwright real provisioning", () => {
           const snapshot = await mcp.callText("browser_snapshot", {});
           expect(snapshot).toContain("talon-provision-ci");
         },
-        { ...SESSION, extraEnv: { PLAYWRIGHT_BROWSERS_PATH: browsers } },
+        {
+          ...SESSION,
+          extraEnv: {
+            PLAYWRIGHT_BROWSERS_PATH: browsers,
+            // Playwright's launch log goes to stderr, which a failure prints.
+            // Without it a hung launch is only "Request timed out" (#1424).
+            DEBUG: "pw:browser",
+          },
+        },
       );
 
       rmSync(home, RM_HOME);
