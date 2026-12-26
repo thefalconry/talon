@@ -339,7 +339,8 @@ export interface UsageTelemetry {
   /**
    * Banked one-shot limit resets, where the plan has them. Spending one is
    * irreversible, so this is reachable only from a human-pressed confirm
-   * button — never exposed as an agent tool.
+   * button and from the monitor that spends one about to expire — never
+   * exposed as an agent tool.
    */
   bankedResets?: BankedResetControl;
 }
@@ -391,7 +392,13 @@ export interface BankedResetClaim {
 }
 
 export interface BankedResetControl {
-  getOffer(): Promise<BankedResetOffer | undefined>;
+  /**
+   * The grant the plan would spend next, or with `soonestExpiry` the usable
+   * grant whose deadline comes first.
+   */
+  getOffer(options?: {
+    soonestExpiry?: boolean;
+  }): Promise<BankedResetOffer | undefined>;
   /**
    * Spend one reset from `grantId`. `requestId` is the idempotency key:
    * reuse it when retrying the same user action so a retry can't spend twice.

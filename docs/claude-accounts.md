@@ -24,7 +24,7 @@ Which account runs a piece of work is always **your** choice:
 The plan-aware router ([backends.md](backends.md#plan-aware-routing))
 never moves work from one Claude account to another, and never picks
 between them. When `claude` runs out of headroom, unpinned background work
-can still move to a *different provider* (Codex, say), but not to
+can still move to a _different provider_ (Codex, say), but not to
 `claude-2`. A spent `claude-2` doesn't fall back to `claude` either.
 
 This rule is enforced in the code. Every Claude backend is in one
@@ -118,7 +118,7 @@ own, so different chats can run on different accounts at the same time:
 one chat on `claude`, another on `claude-2`.
 
 To pin the chat you're in, send `/auth` and tap **💬 Use in this chat**
-under the account's row; the row the chat uses now says *this chat*. Or
+under the account's row; the row the chat uses now says _this chat_. Or
 use `/model` → backend, which does exactly the same switch. A chat keeps
 its account until you switch it again. Picking the account the chat would
 use anyway drops the pin instead.
@@ -157,6 +157,11 @@ other backend still starts a fresh session, as before.
   report each account's rate-limit windows separately, each read with
   that account's token. Plan alerts (`planAlerts`) watch each running
   account and name it in the warning.
+- A banked usage-limit reset can be spent from `/usage`. One about to
+  expire is spent automatically: the admin is told in its last day, and
+  Talon uses it in its last two hours (a reset that only works at a limit
+  is used the first time that day a limit is hit). Each account is checked
+  on its own. Set `autoRedeemResets: false` to turn this off.
 - `ANTHROPIC_API_KEY` overrides every account. With it set, the CLI bills
   the key rather than any subscription, so plan windows aren't shown.
 
