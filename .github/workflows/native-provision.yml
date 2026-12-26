@@ -207,7 +207,7 @@ jobs:
           }
 
           mp_pin=$(grep -oP 'MEMPALACE_PINNED_VERSION = "\K[0-9.]+' src/plugins/mempalace/provision.ts)
-          mp_latest=$(curl -fsSL https://pypi.org/pypi/mempalace/json | jq -r .info.version)
+          mp_latest=$(curl -fsSL --retry 6 --retry-all-errors https://pypi.org/pypi/mempalace/json | jq -r .info.version)
           gh_pin=$(grep -oP 'GITHUB_MCP_PINNED_TAG = "\K[^"]+' src/plugins/github/provision.ts)
           gh_latest=$(gh api repos/github/github-mcp-server/releases/latest -q .tag_name)
 

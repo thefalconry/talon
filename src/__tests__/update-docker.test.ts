@@ -33,6 +33,12 @@ import {
 
 type Call = { method: string; path: string; body: unknown };
 
+// The fake Engine API listens on a unix socket path. Node on Windows only
+// listens on named pipes (\\.\pipe\...), so a plain path fails there before
+// any test runs. Docker and TrueNAS installs are Linux-only anyway, so the
+// socket suites run on POSIX; the pure image-reference tests run everywhere.
+const posixSockets = process.platform !== "win32";
+
 const dir = mkdtempSync(join(tmpdir(), "talon-docker-"));
 const sock = join(dir, "docker.sock");
 let server: Server;
@@ -84,6 +90,7 @@ function reply(
 }
 
 beforeEach(async () => {
+  if (!posixSockets) return;
   calls = [];
   failStart = false;
   pulledImageId = "sha256:new";
@@ -118,6 +125,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  if (!posixSockets) return;
   delete process.env.DOCKER_HOST;
   await new Promise<void>((r) => server.close(() => r()));
 });
@@ -160,7 +168,7 @@ describe("image references", () => {
   });
 });
 
-describe("updateDockerContainer", () => {
+describe.skipIf(!posixSockets)("updateDockerContainer", () => {
   it("pulls, then starts a helper on the new image that swaps the container", async () => {
     const h = hooks();
     const result = await updateDockerContainer("5.42.0", false, h, [
@@ -209,7 +217,7 @@ describe("updateDockerContainer", () => {
   });
 });
 
-describe("replaceContainer", () => {
+describe.skipIf(!posixSockets)("replaceContainer", () => {
   it("parks the old container, recreates it on the new image and removes the old", async () => {
     await replaceContainer("abc123def", "ghcr.io/thefalconry/talon:latest");
     const paths = calls.map((c) => `${c.method} ${c.path.split("?")[0]}`);

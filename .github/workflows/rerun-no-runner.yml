@@ -1,0 +1,53 @@
+name: Rerun jobs that got no runner
+
+# GitHub drops a queued job when it can't find a hosted runner for it. That
+# hit macOS jobs in 6 of the 8 nightly CI runs from 14 to 21 December 2026 and
+# left each run red with nothing of ours having failed there. When such jobs
+# are the ONLY thing wrong with a run on main, start them again, twice at most.
+# A run with any real failure is left alone (.github/scripts/failed-jobs.mjs).
+on:
+  workflow_run:
+    workflows: [CI, Native Provisioning]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: rerun-no-runner-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write # rerun the failed jobs
+  checks: read # the "no runner" annotation
+  contents: read
+
+jobs:
+  rerun:
+    name: Rerun
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { failedJobs, shouldRerun } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/failed-jobs.mjs`);
+            const { owner, repo } = context.repo;
+            const run = context.payload.workflow_run;
+            const jobs = await failedJobs(github, { owner, repo, runId: run.id });
+            const names = (list) => list.map((j) => j.name).join(", ") || "none";
+            core.info(`attempt ${run.run_attempt}; real failures: ${names(jobs.failed)}; no runner: ${names(jobs.noRunner)}`);
+            if (!shouldRerun(jobs, run.run_attempt)) return;
+
+            // A newer run on main already covers more than a rerun would.
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: run.workflow_id, branch: "main", per_page: 1,
+            });
+            if (data.workflow_runs[0]?.id !== run.id) {
+              core.info("a newer run exists; not rerunning this one");
+              return;
+            }
+            await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+            core.notice(`Rerunning ${jobs.noRunner.length} job(s) of run ${run.id} that got no runner`);
