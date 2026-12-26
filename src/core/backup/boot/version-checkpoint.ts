@@ -181,8 +181,8 @@ export async function checkpointOnVersionChange(
       pinned: true,
       // The daemon is down until this returns, so only what a migration
       // can touch goes in: state and the database. Backend transcripts run
-      // to gigabytes and would hold the boot for minutes; the scheduled
-      // backups cover them.
+      // to gigabytes and would hold the boot for minutes. The scheduled
+      // backups do not hold them either yet (#1512).
       settings: { ...options.settings, includeSessions: false },
       ...(options.home === undefined ? {} : { home, userHome: null }),
       // Read-only: the copy is the database exactly as the previous
