@@ -46,6 +46,7 @@ describe("plugin system", () => {
       pulseIntervalMs: 300000,
       planAlerts: false,
       planAlertThreshold: 80,
+      autoRedeemResets: false,
       dream: true,
       heartbeat: false,
       heartbeatIntervalMinutes: 60,
