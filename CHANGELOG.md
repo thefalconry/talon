@@ -1,5 +1,17 @@
 # Changelog
 
+## [5.43.0](https://github.com/thefalconry/talon/compare/v5.42.3...v5.43.0) (2026-12-26)
+
+
+### Features
+
+* **claude:** spend a banked limit reset before it expires ([#1517](https://github.com/thefalconry/talon/issues/1517)) ([11a069b](https://github.com/thefalconry/talon/commit/11a069b8b97c6038e03fc936efc3aa55315f135a))
+
+
+### Bug Fixes
+
+* **deps:** drop the packages that need the vulnerable domutils ([#1518](https://github.com/thefalconry/talon/issues/1518)) ([b4e37fd](https://github.com/thefalconry/talon/commit/b4e37fd8c9aa160f8a24e854fa01f92d0cea2200))
+
 ## [5.42.3](https://github.com/thefalconry/talon/compare/v5.42.2...v5.42.3) (2026-12-22)
 
 

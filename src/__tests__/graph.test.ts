@@ -43,13 +43,6 @@ vi.mock("node:fs", () => ({
 vi.mock("../frontend/teams/proxy-fetch.js", () => ({
   proxyFetch: (...args: unknown[]) => proxyFetchMock(...args),
 }));
-vi.mock("cheerio", () => {
-  const dollarFn = Object.assign(vi.fn(), { text: () => "stripped text" });
-  return {
-    default: {},
-    load: vi.fn(() => dollarFn),
-  };
-});
 vi.mock("marked", () => ({
   marked: { lexer: vi.fn(() => []) },
 }));
@@ -745,8 +738,7 @@ describe("getChatMessages — HTML content", () => {
     );
 
     const messages = await client.getChatMessages("chat1");
-    // stripHtml should have been invoked (mocked to return "stripped text")
-    expect(messages[0]!.text).toBe("stripped text");
+    expect(messages[0]!.text).toBe("Hello Teams!");
   });
 
   it("uses empty string when body content is null/empty", async () => {
