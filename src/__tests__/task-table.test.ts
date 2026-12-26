@@ -212,39 +212,44 @@ describe("task table", () => {
       expect(table.kill(9999)).toEqual({ ok: false, reason: "not-found" });
     });
 
-    it("kills only the running turn for a chat, leaving queued work alone", () => {
+    it("stops a chat's running turn and everything queued behind it", () => {
       const table = new TaskTable();
-      const runningAbort = vi.fn();
-      const running = table.begin({
-        kind: "turn",
-        label: "message",
-        chatId: "chat-a",
-        abort: runningAbort,
+      const order: string[] = [];
+      const turn = (label: string, chatId = "chat-a") => ({
+        kind: "turn" as const,
+        label,
+        chatId,
+        abort: () => void order.push(`${chatId}:${label}`),
       });
-      const queued = table.enqueue({
-        kind: "turn",
-        label: "message",
-        chatId: "chat-a",
-        abort: vi.fn(),
-      });
-      table.begin({
-        kind: "turn",
-        label: "message",
-        chatId: "chat-b",
-        abort: vi.fn(),
-      });
+      table.begin(turn("trigger"));
+      table.enqueue(turn("message"));
+      table.enqueue(turn("cron"));
+      table.enqueue(turn("agent"));
+      table.begin(turn("message", "chat-b"));
 
-      expect(table.killRunningTurn("chat-a")).toEqual({ ok: true });
-      expect(runningAbort).toHaveBeenCalledTimes(1);
-      expect(table.list().find((task) => task.id === running.id)!.state).toBe(
-        "running",
-      );
-      expect(table.list().find((task) => task.id === queued.id)!.state).toBe(
-        "queued",
-      );
-      expect(table.killRunningTurn("chat-missing")).toEqual({
-        ok: false,
-        reason: "not-found",
+      expect(table.killChatTurns("chat-a")).toEqual({
+        running: true,
+        messages: 1,
+        automatic: 2,
+      });
+      // The running turn last: nothing queued may start in its place.
+      expect(order).toEqual([
+        "chat-a:message",
+        "chat-a:cron",
+        "chat-a:agent",
+        "chat-a:trigger",
+      ]);
+      // What was dropped once is not counted again by a second /stop.
+      expect(table.killChatTurns("chat-a")).toEqual({
+        running: true,
+        messages: 0,
+        automatic: 0,
+      });
+      expect(order).toHaveLength(4);
+      expect(table.killChatTurns("chat-missing")).toEqual({
+        running: false,
+        messages: 0,
+        automatic: 0,
       });
     });
   });

@@ -5,6 +5,7 @@
  * drift; frontends only render `SessionStatusData` in their native markup.
  */
 
+import type { ChatStopOutcome } from "../../core/tasks/index.js";
 import type { TalonConfig } from "../../core/config/index.js";
 import type { Backend } from "../../core/agent-runtime/capabilities.js";
 import {
@@ -242,4 +243,27 @@ export async function collectSessionStatus(
       cpuPerTurn: getMetrics().histograms["turn.cpu_ms"],
     }),
   };
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * What /stop answers: whether something was running, and what was waiting
+ * behind it and is gone now, so a person knows which messages to send again.
+ */
+export function formatStopReply(outcome: ChatStopOutcome): string {
+  const { running, messages, automatic } = outcome;
+  const cleared = [
+    ...(messages > 0 ? [count(messages, "waiting message")] : []),
+    ...(automatic > 0 ? [count(automatic, "automatic wake-up")] : []),
+  ];
+  if (!running && cleared.length === 0) {
+    return "No response is currently running.";
+  }
+  const lines = [running ? "⏹ Stop requested." : "⏹ Queue cleared."];
+  if (cleared.length > 0) lines.push(`Dropped ${cleared.join(" and ")}.`);
+  if (messages > 0) lines.push("Send again anything you still want.");
+  return lines.join(" ");
 }

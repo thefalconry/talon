@@ -16,6 +16,7 @@ import { bus } from "../bus/index.js";
 import { logWarn } from "../../util/log.js";
 import type { TaskSettledEvent, TaskStartedEvent } from "../bus/events.js";
 import type {
+  ChatStopOutcome,
   KillOutcome,
   TaskBinding,
   TaskHandle,
@@ -143,21 +144,27 @@ export class TaskTable {
   }
 
   /**
-   * Request an abort for the turn currently running in one chat. Queued turns
-   * are deliberately ignored: `/stop` means "stop what is happening now",
-   * never "discard my next message".
+   * Request an abort for everything one chat has going: the running turn and
+   * every turn waiting behind it. Queued turns go first, so none of them can
+   * start in the gap the running one leaves.
    */
-  killRunningTurn(chatId: string): KillOutcome {
-    for (const [id, task] of this.live) {
-      if (
-        task.record.kind === "turn" &&
-        task.record.chatId === chatId &&
-        task.record.state === "running"
-      ) {
-        return this.kill(id);
+  killChatTurns(chatId: string): ChatStopOutcome {
+    const outcome = { running: false, messages: 0, automatic: 0 };
+    const turns = [...this.live].filter(
+      ([, { record }]) => record.kind === "turn" && record.chatId === chatId,
+    );
+    for (const [id, task] of turns) {
+      if (task.record.state !== "queued" || task.killRequested) continue;
+      if (!this.kill(id).ok) continue;
+      if (task.record.label === "message") outcome.messages++;
+      else outcome.automatic++;
+    }
+    for (const [id, task] of turns) {
+      if (task.record.state === "running" && this.kill(id).ok) {
+        outcome.running = true;
       }
     }
-    return { ok: false, reason: "not-found" };
+    return outcome;
   }
 
   /**
