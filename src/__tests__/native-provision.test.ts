@@ -27,6 +27,7 @@ import {
   inspectMempalace,
   provisionMempalace,
   resolveMempalacePaths,
+  MEMPALACE_CONSTRAINTS,
   MEMPALACE_PINNED_VERSION,
 } from "../plugins/mempalace/provision.js";
 import {
@@ -357,6 +358,7 @@ describe("mempalace provisioner", () => {
     );
     const pip = exec.calls.find((c) => has(c.args, "pip"));
     expect(pip?.args).toContain(`mempalace==${MEMPALACE_PINNED_VERSION}`);
+    expect(pip?.args).toEqual(expect.arrayContaining(MEMPALACE_CONSTRAINTS));
     expect(pip?.args).not.toContain("--force-reinstall");
   });
 

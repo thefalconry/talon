@@ -6,7 +6,8 @@ name: CI
 # Pull requests and merge-queue entries get a LIGHT, path-aware gate: PR
 # title, typecheck/lint/format/knip (Code Quality), the unit suite on
 # ubuntu, secret scan, npm audit, dependency review and lockfile
-# portability. Heavier tiers join only when the change touches what they
+# portability. Test files the change adds or edits also run on Windows.
+# Heavier tiers join only when the change touches what they
 # guard (native/** → the drift guards and the native addon/warden suites
 # on ubuntu; Docker files → Docker Build; package.json → Tarball Check).
 # Docs-only changes run just the PR title + secret scan.
@@ -71,6 +72,9 @@ jobs:
   #   packaging — packaging/**, nfpm.yaml             (publish.yml)
   #   docs      — docs/** or loose *.md
   #   os        — JSON OS list for the cross-platform matrices
+  #   test_files — unit test files in the change set, space-separated
+  #                (light runs only; empty on a full run). Gates
+  #                test-windows-changed.
   # Any API failure fails this job, which fails `CI Status` — the gate
   # fails closed, never open.
   changes:
@@ -91,6 +95,7 @@ jobs:
       packaging: ${{ steps.scope.outputs.packaging }}
       docs: ${{ steps.scope.outputs.docs }}
       os: ${{ steps.scope.outputs.os }}
+      test_files: ${{ steps.scope.outputs.test_files }}
     steps:
       - name: Classify the change set
         id: scope
@@ -106,7 +111,7 @@ jobs:
           set -euo pipefail
           full=false daemon=false native=false docker=false package=false
           node=false native_provision=false packaging=false docs=false
-          files=""
+          files="" test_files=""
           case "$EVENT" in
             pull_request)
               ;;
@@ -159,11 +164,18 @@ jobs:
               src/__tests__/integration/mcp-stdio-probe.ts|.github/workflows/native-provision.yml)
                 native_provision=true ;;
             esac
+            # Integration suites need backend CLIs or the stub binary; they
+            # have their own Windows tiers. File names come from the PR, so
+            # only plain paths go through.
+            if [[ "$f" =~ ^src/[A-Za-z0-9._/-]+\.test\.ts$ && "$f" != src/__tests__/integration/* ]]; then
+              test_files+="$f "
+            fi
           done <<<"$files"
           if [[ "$full" == true ]]; then
             daemon=true native=true docker=true package=true
             node=true native_provision=true packaging=true docs=true
             os='["ubuntu-latest","macos-latest","windows-latest"]'
+            test_files="" # the full Windows leg runs them all
           else
             os='["ubuntu-latest"]'
           fi
@@ -176,7 +188,7 @@ jobs:
           native_provision=$native_provision
           packaging=$packaging
           docs=$docs"
-          { echo "$scope"; echo "os=$os"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "$scope"; echo "os=$os"; echo "test_files=$test_files"; } | tee -a "$GITHUB_OUTPUT"
           {
             echo "### CI scope ($EVENT)"
             echo ""
@@ -373,6 +385,47 @@ jobs:
           name: coverage-report
           path: coverage/
           retention-days: 14
+
+  # ── Changed test files, on Windows ─────────────────────────────
+  # The light gate runs unit tests on ubuntu only, so a test that can't work
+  # on Windows (a shebang script, a unix socket path) used to land and turn
+  # every full run on main red until someone fixed it: 28 Nov to 8 Dec 2026
+  # (Kimi) and again from 13 Dec (update-docker). Run just the test files a
+  # PR adds or edits there. The whole Windows suite still runs on main.
+  test-windows-changed:
+    name: Changed Tests (windows-latest)
+    needs: changes
+    if: needs.changes.outputs.test_files != ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run the changed test files
+        shell: bash
+        env:
+          TEST_FILES: ${{ needs.changes.outputs.test_files }}
+        run: |
+          set -euo pipefail
+          present=()
+          for f in $TEST_FILES; do
+            # Deleted and renamed-away files are in the change set too.
+            if [[ -f "$f" ]]; then present+=("$f"); fi
+          done
+          if [[ ${#present[@]} -eq 0 ]]; then
+            echo "Only deleted test files in this change; nothing to run."
+            exit 0
+          fi
+          npx vitest run --reporter=verbose "${present[@]}"
 
   # ── Cross-platform functional tests (subprocess spawn/teardown) ───────
   # The MCP launcher relies on pipe-EOF-on-parent-death being a kernel
@@ -585,7 +638,7 @@ jobs:
         if: steps.gleam-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.gleam-bin"
-          curl -fsSL https://github.com/gleam-lang/gleam/releases/download/v1.17.0/gleam-v1.17.0-x86_64-unknown-linux-musl.tar.gz -o /tmp/gleam.tgz
+          curl -fsSL --retry 6 --retry-all-errors https://github.com/gleam-lang/gleam/releases/download/v1.17.0/gleam-v1.17.0-x86_64-unknown-linux-musl.tar.gz -o /tmp/gleam.tgz
           tar -xzf /tmp/gleam.tgz -C "$HOME/.gleam-bin"
 
       - name: Add gleam to PATH
@@ -632,7 +685,7 @@ jobs:
         if: steps.zig-cache.outputs.cache-hit != 'true'
         run: |
           ZIG_VERSION="$(cat native/.zig-version)"
-          curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz
+          curl -fsSL --retry 6 --retry-all-errors "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o /tmp/zig.tar.xz
           echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  /tmp/zig.tar.xz" | sha256sum -c -
           mkdir -p "$HOME/.zig-bin"
           tar -xJf /tmp/zig.tar.xz -C "$HOME/.zig-bin" --strip-components=1
@@ -1143,9 +1196,11 @@ jobs:
           # would only catch leaks in the latest commit.
           fetch-depth: 0
 
+      # curl backs off 1, 2, 4 … 32 s: on 8 Nov 2026 GitHub's release
+      # downloads answered 504 and this step had no second try.
       - name: Install gitleaks
         run: |
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz -o /tmp/gitleaks.tgz
+          curl -fsSL --retry 6 --retry-all-errors https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz -o /tmp/gitleaks.tgz
           echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           /tmp/gitleaks version
@@ -1387,6 +1442,7 @@ jobs:
       - pr-title
       - quality
       - test
+      - test-windows-changed
       - functional-cross-platform
       - integration
       - compile-smoke
@@ -1456,8 +1512,12 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read # tells "no runner available" from a real failure
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Open, update or close the "CI failing on main" issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -1483,19 +1543,24 @@ jobs:
               return;
             }
 
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-              owner, repo, run_id: context.runId, filter: "latest", per_page: 100,
-            });
-            const bad = jobs.filter((j) => ["failure", "timed_out", "cancelled"].includes(j.conclusion)
-              && j.name !== "CI Status");
-            const list = bad.length
-              ? bad.map((j) => `- [${j.name}](${j.html_url}) — ${j.conclusion}`).join("\n")
-              : "- (no failing job found — see the run)";
+            const { failedJobs, shouldRerun } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/failed-jobs.mjs`);
+            const jobs = await failedJobs(github, { owner, repo, runId: context.runId });
+            const { failed, noRunner } = jobs;
+            const link = (j) => `- [${j.name}](${j.html_url})`;
+            const list = [
+              ...failed.map((j) => `${link(j)} — ${j.conclusion}`),
+              ...noRunner.map((j) => `${link(j)} — never ran, GitHub had no runner for it`),
+            ].join("\n") || "- (no failing job found — see the run)";
+            const retry = shouldRerun(jobs, Number(process.env.GITHUB_RUN_ATTEMPT))
+              ? ["", "Nothing of ours failed, so `rerun-no-runner.yml` is starting those jobs again."]
+              : [];
             const body = [
               `Full CI failed on \`${sha}\` (${context.eventName}): ${runUrl}`,
               "",
               "Failing jobs:",
               list,
+              ...retry,
             ].join("\n");
 
             if (open.length) {

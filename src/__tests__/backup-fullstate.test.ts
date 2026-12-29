@@ -323,7 +323,9 @@ describe("full-state snapshot contents", () => {
 async function waitForRows(db: string): Promise<void> {
   const deadline = Date.now() + 10_000;
   for (;;) {
-    const probe = new DatabaseSync(db, { readOnly: true });
+    // The writer may hold the lock (creating the file, switching to WAL)
+    // when a probe lands: wait for it instead of throwing SQLITE_BUSY.
+    const probe = new DatabaseSync(db, { readOnly: true, timeout: 5_000 });
     try {
       const has = probe
         .prepare("SELECT name FROM sqlite_master WHERE name = 'pair'")

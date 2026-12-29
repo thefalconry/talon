@@ -49,6 +49,15 @@ import { userHome } from "../../util/fs-path.js";
  */
 export const MEMPALACE_PINNED_VERSION = "3.10.0";
 
+/**
+ * Extra pip requirements for the managed venv: caps on transitive deps that
+ * mempalace and chromadb leave open. tokenizers 1.0.0 (15 Dec 2026) dropped
+ * `Tokenizer.enable_truncation`, which chromadb's embedder calls, so every
+ * drawer write fails with an AttributeError on a fresh install. Drop the cap
+ * once chromadb supports tokenizers 1.x.
+ */
+export const MEMPALACE_CONSTRAINTS = ["tokenizers<1"];
+
 /** Minimum python for the managed venv (matches mempalace's supported floor). */
 const PYTHON_MIN = { major: 3, minor: 10 };
 
@@ -453,6 +462,7 @@ async function reconcile(ctx: ReconcileContext): Promise<ProvisionOutcome> {
         "install",
         "--upgrade",
         ...(forceReinstall ? ["--force-reinstall"] : []),
+        ...MEMPALACE_CONSTRAINTS,
         `mempalace==${target}`,
       ],
       {
