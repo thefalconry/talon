@@ -87,6 +87,8 @@ export interface KimiUsageRead {
   usage?: PlanUsage;
   /** Set when the CLI's login was rejected (HTTP 401/403 upstream). */
   authFailure?: string;
+  /** The answer was well-formed and lists no quota (no plan on the account). */
+  noQuota?: true;
 }
 
 /**
@@ -108,6 +110,7 @@ export function parseKimiUsage(body: unknown): KimiUsageRead {
   const quota = isRecord(result.quota) ? result.quota : undefined;
   const usages = isRecord(quota?.usages) ? quota.usages : undefined;
   if (!usages) return {};
+  if (Object.keys(usages).length === 0) return { noQuota: true };
 
   const windows: PlanWindow[] = [];
   let monthTotal: number | undefined;
@@ -246,7 +249,7 @@ export function runKimiUsage(
         const parsed = parseKimiUsage(await res.json());
         finish(
           parsed,
-          parsed.usage || parsed.authFailure
+          parsed.usage || parsed.authFailure || parsed.noQuota
             ? undefined
             : "no quota windows in answer",
         );
