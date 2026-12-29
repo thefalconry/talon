@@ -530,6 +530,20 @@ describe("buildHeartbeatSystemPrompt", () => {
     expect(prompt).not.toContain("OUTBOUND MESSAGING");
   });
 
+  it("states when the run is stopped, from the timeout in force", () => {
+    initHeartbeat({ model: "claude-sonnet-4-6" });
+    vi.stubEnv("TALON_HEARTBEAT_TIMEOUT_MS", String(20 * 60_000));
+    try {
+      const prompt = buildHeartbeatSystemPrompt(Date.UTC(2026, 0, 1, 23, 50));
+      expect(prompt).toContain(
+        "started at 23:50:00 UTC and is killed at 00:10:00 UTC, 20 minutes",
+      );
+      expect(prompt).toContain("From 00:04:00 UTC start nothing new");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("references telegram-tools when telegram is the only frontend", () => {
     initHeartbeat({ model: "claude-sonnet-4-6", frontends: ["telegram"] });
     const prompt = buildHeartbeatSystemPrompt();
