@@ -1,5 +1,15 @@
 # Changelog
 
+## [5.43.2](https://github.com/thefalconry/talon/compare/v5.43.1...v5.43.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **background:** run chat-free tools without a chat and tell the heartbeat when it stops ([#1529](https://github.com/thefalconry/talon/issues/1529)) ([170a6d8](https://github.com/thefalconry/talon/commit/170a6d8e187d90c7dcab0c480f89c9f47dcdb2aa))
+* **backup:** alert when a remote target stops taking uploads ([#1528](https://github.com/thefalconry/talon/issues/1528)) ([c937dcf](https://github.com/thefalconry/talon/commit/c937dcf8506bdb5c7c84d8e661312c7213dd782a))
+* **logs:** stop repeating bad-token and no-quota warnings ([#1530](https://github.com/thefalconry/talon/issues/1530)) ([e869fb7](https://github.com/thefalconry/talon/commit/e869fb7ddea07723a561d273393f0a945b077e64))
+* **mempalace:** repair installs that can't store memories ([#1500](https://github.com/thefalconry/talon/issues/1500)) ([e16bd8f](https://github.com/thefalconry/talon/commit/e16bd8f9db2af6cbf542f83805f437745eace30f))
+
 ## [5.43.1](https://github.com/thefalconry/talon/compare/v5.43.0...v5.43.1) (2026-12-29)
 
 
