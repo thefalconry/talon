@@ -28,6 +28,13 @@ updates:
       # major by hand together with the agents SDK.
       - dependency-name: "openai"
         update-types: ["version-update:semver-major"]
+      # cross-spawn 8 drops the default export. The MCP, OpenCode and Kilo
+      # SDKs still `import x from "cross-spawn"`, and the override in
+      # package.json forces our version on them, so porting our own imports
+      # is not enough: the SDKs would fail to load. Bump by hand once they
+      # have moved to the named `spawn` export.
+      - dependency-name: "cross-spawn"
+        update-types: ["version-update:semver-major"]
       # @playwright/mcp bundles playwright-core, and the Camoufox endpoint
       # (python playwright, capped <1.61 by camoufox) rejects any client on
       # a different playwright MINOR with "428 Precondition Required" — every
