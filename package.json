@@ -120,7 +120,7 @@
     "baileys": "^7.0.0-rc14",
     "big-integer": "^1.6.52",
     "croner": "^11.0.0",
-    "cross-spawn": "^7.1.2",
+    "cross-spawn": "^8.0.0",
     "discord.js": "^14.16.3",
     "file-type": "^22.0.1",
     "grammy": "^1.45.1",
