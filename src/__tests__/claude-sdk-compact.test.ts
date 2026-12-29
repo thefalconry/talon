@@ -374,12 +374,23 @@ describe("compactChatSession", () => {
     sdk.busyAfterReplies = true;
     sdk.replies = [boundary(650_000, 9_000)]; // session_id is the source's
     const caller = new AbortController();
-    const out = await compactChatSession("c1", {
-      fork: true,
-      signal: caller.signal,
-      onBoundary: () => caller.abort(),
-    });
-    expect(out).toMatchObject({ status: "compacted", postTokens: 9_000 });
+    // The CLI gets a 10 s grace period after the boundary. Step just past it:
+    // a longer one leaves the pass pending and fails the test.
+    vi.useFakeTimers();
+    try {
+      const pass = compactChatSession("c1", {
+        fork: true,
+        signal: caller.signal,
+        onBoundary: () => caller.abort(),
+      });
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(await pass).toMatchObject({
+        status: "compacted",
+        postTokens: 9_000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(sdk.deleted).toEqual([]);
   });
 
