@@ -2,8 +2,9 @@
 
 A snapshot is meant to be the whole bot: restore it on the same machine and
 Talon comes back 1:1, or restore it with `--clone` on a fresh machine and you
-get the same agent there. It holds every chat, every session transcript,
-memory, skills, keys and plugins. It leaves out machine bulk that can be
+get the same agent there. It holds every chat's record, memory, skills, keys
+and plugins. Session transcripts are only in
+[some snapshots](#which-snapshots-hold-transcripts). It leaves out machine bulk that can be
 fetched or rebuilt (uploads, media, build output, venvs, node_modules).
 
 Snapshots live in `~/.talon/backups/<id>/`. Each one is a `manifest.json`
@@ -55,7 +56,21 @@ path or `dir/**`):
 "backup": { "workspaceInclude": ["identity.md", "memory/**", "skills/**", "notes/**"] }
 ```
 
-The sessions part is usually the largest part. Set
+### Which snapshots hold transcripts
+
+Snapshots taken by the running daemon (scheduled ones, and those requested
+from chat) do not hold backend session transcripts yet. Their sessions part is
+`data/traces/` only
+([#1512](https://github.com/thefalconry/talon/issues/1512)). The checkpoint
+taken on a version change leaves out the whole sessions part, to keep the boot
+short. `talon backup now` with the daemon stopped does hold transcripts, but it
+stays on this machine: nothing is uploaded to remote targets.
+
+Without them, a chat resumes only if its transcript is already on the machine
+you restore to. `talon backup restore` prints a warning when a snapshot has
+none.
+
+With transcripts, the sessions part is usually the largest part. Set
 `"backup": { "includeSessions": false }` to leave transcripts and traces out.
 Chats then restore to session ids that have no transcript behind them.
 
