@@ -39,8 +39,9 @@
  * loop, and the number of responses held at once is capped so the delays
  * can't be turned into a socket-exhaustion lever.
  *
- * Every event logs one `bridge.auth event=…` line with the address and a
- * reason. Token material never reaches this module.
+ * Events log a `bridge.auth event=…` line with the address and a reason;
+ * repeat failures from one address log only the first and the lockout.
+ * Token material never reaches this module.
  */
 
 import { log, logWarn } from "../../../util/log.js";
@@ -281,19 +282,26 @@ export class AuthGuard {
     }
     // Whichever key has seen more failures sets the wait.
     const delay = Math.max(this.backoffFor(count), this.backoffFor(credCount));
-    logWarn(
-      "native",
-      `bridge.auth event=failure addr=${remote} reason=bad_token` +
-        (count === null ? " tracked=no" : ` failures=${count}`) +
-        (credentialId === null
-          ? ""
-          : ` credential=${credentialId} credentialFailures=${credCount ?? "untracked"}`) +
-        ` delayMs=${delay}`,
-    );
+    // The first failure of a window, then the lockout line with the total. A
+    // device left with a stale token retries for days; a line per try rotated
+    // everything else out of the log.
+    if (count === null || count === 1) {
+      logWarn(
+        "native",
+        `bridge.auth event=failure addr=${remote} reason=bad_token` +
+          (count === null ? " tracked=no" : ` failures=${count}`) +
+          (credentialId === null
+            ? ""
+            : ` credential=${credentialId} credentialFailures=${credCount ?? "untracked"}`) +
+          ` delayMs=${delay}`,
+      );
+    }
     if (count === this.policy.lockoutMaxFailures) {
       logWarn(
         "native",
-        `bridge.auth event=lockout addr=${remote} reason=too_many_failures failures=${count} windowMin=${this.policy.lockoutWindowMs / 60_000}`,
+        `bridge.auth event=lockout addr=${remote} reason=too_many_failures failures=${count}` +
+          (credentialId === null ? "" : ` credential=${credentialId}`) +
+          ` windowMin=${this.policy.lockoutWindowMs / 60_000}`,
       );
     }
     return delay > 0 ? { kind: "delay", ms: delay } : { kind: "allow" };
