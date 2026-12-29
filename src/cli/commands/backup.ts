@@ -366,6 +366,12 @@ async function backupRestore(id: string, flags: Flags): Promise<void> {
   console.log(
     `  Database: ${report.databaseReplaced ? "replaced" : "left in place"}\n`,
   );
+  if (!report.sessionStores) {
+    console.log(
+      `  ${pc.yellow("●")} This snapshot holds no session transcripts. Chats whose transcript is\n` +
+        `    not already on this machine cannot resume (docs/backups.md).\n`,
+    );
+  }
   if (clone) {
     console.log(
       `  Clone: config.json paths ${report.configRewritten ? "rewritten for this machine" : "unchanged"}.\n` +

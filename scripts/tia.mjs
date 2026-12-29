@@ -19,6 +19,12 @@
 //     imports are invisible to the in-process map, or
 //   - it is in the SMOKE set (always).
 //
+// A release PR changes the version in VERSION_FILES and nothing else in them.
+// With --base-sha that is checked against the base's own copies. The change
+// then counts as one to every src/ module that imports package.json, and also
+// selects the tests that name a version file themselves. Any other edit to
+// those files (a dependency, a script) is still a full run.
+//
 // Full suite instead when
 //   - the map is missing, unreadable, or older than --max-age-days, or
 //   - anything outside src/ changed that is not on the IGNORE list
@@ -32,6 +38,8 @@
 //                         uncommitted and untracked files
 //   --files <path|->      read the change set (one path per line) from a file
 //                         or stdin instead of git
+//   --base-sha <sha>      commit the change set is judged against; needed to
+//                         recognise a version-only change
 //   --map <path>          map file (default: ci/test-impact-map.json)
 //   --root <dir>          repo root (default: this script's repo)
 //   --max-age-days <n>    map staleness limit (default: 14)
@@ -105,6 +113,47 @@ const TIA_TESTS = ["src/__tests__/tia.test.ts"];
 /** Tests that spawn a real talon entry point in a child process. */
 const SPAWNS_ENTRY = /src\/(cli|index)\.ts|bin\/talon\.js|["']tsx["']/;
 
+/** Files that carry Talon's own version. */
+const VERSION_FILES = new Set([
+  "package.json",
+  "package-lock.json",
+  "apps/node/version.txt",
+]);
+
+/** Tests that name a version file. */
+const NAMES_VERSION_FILE = /package\.json|package-lock|version\.txt/;
+
+/** A src/ module that imports package.json, for the version. */
+const IMPORTS_PACKAGE_JSON = /from\s+["'][./]*\/package\.json["']/;
+
+/** `text` with Talon's own version taken out, for comparing two copies. */
+function withoutVersion(file, text) {
+  if (!file.endsWith(".json")) {
+    return text.replace(/^\d+\.\d+\.\d+\S*/, "");
+  }
+  const json = JSON.parse(text);
+  delete json.version;
+  // The lockfile repeats it on the root package. Every other entry's version
+  // is a dependency's and must stay in the comparison.
+  if (json.packages?.[""]) delete json.packages[""].version;
+  return JSON.stringify(json);
+}
+
+/** The changed files whose only difference from the base is the version. */
+export function versionOnly(changed, readBase, readHead) {
+  return changed.filter((file) => {
+    if (!VERSION_FILES.has(file)) return false;
+    try {
+      return (
+        withoutVersion(file, readBase(file)) ===
+        withoutVersion(file, readHead(file))
+      );
+    } catch {
+      return false; // no base copy, bad JSON: treat it as a real change
+    }
+  });
+}
+
 const toPosix = (p) => p.split(sep).join("/");
 const isTest = (f) => /^src\/.*\.test\.ts$/.test(f);
 
@@ -138,7 +187,8 @@ export function selectTests({
   allTests,
   now = new Date(),
   maxAgeDays = 14,
-  readTest,
+  readFile,
+  versionBumps = [],
 }) {
   const total = allTests.length;
   const all = new Set(allTests);
@@ -164,7 +214,9 @@ export function selectTests({
   const srcChanged = new Set();
   const picked = new Set(SMOKE);
   let ownTooling = false;
+  const bumped = new Set(versionBumps);
   for (const f of changed) {
+    if (bumped.has(f)) continue;
     if (IGNORE.some((re) => re.test(f))) continue;
     if (TIA_OWN.test(f)) {
       ownTooling = true;
@@ -189,6 +241,14 @@ export function selectTests({
     return full(`change outside the mapped src/ graph: ${shown}`);
   }
   if (ownTooling) for (const t of TIA_TESTS) picked.add(t);
+  if (bumped.size > 0) {
+    for (const t of allTests) {
+      if (NAMES_VERSION_FILE.test(readFile(t))) picked.add(t);
+    }
+    for (const src of map.sources) {
+      if (IMPORTS_PACKAGE_JSON.test(readFile(src))) srcChanged.add(src);
+    }
+  }
 
   if (srcChanged.size > 0) {
     // 1. runtime import graph
@@ -207,7 +267,7 @@ export function selectTests({
     }
     // 3. tests whose child processes run src/ code
     for (const t of allTests) {
-      const text = readTest(t);
+      const text = readFile(t);
       if (text && SPAWNS_ENTRY.test(text)) picked.add(t);
     }
   }
@@ -216,10 +276,14 @@ export function selectTests({
   const selected = [...picked].filter((t) => all.has(t)).sort();
   if (selected.length >= total) return full("every test file is affected");
   const why = [];
-  if (srcChanged.size) why.push(`${srcChanged.size} src file(s)`);
+  const srcEdits = changed.filter(
+    (f) => f.startsWith("src/") && !isTest(f),
+  ).length;
+  if (srcEdits) why.push(`${srcEdits} src file(s)`);
   const testsChanged = changed.filter(isTest).length;
   if (testsChanged) why.push(`${testsChanged} test file(s)`);
   if (ownTooling) why.push("TIA tooling");
+  if (bumped.size) why.push("Talon's own version");
   return {
     full: false,
     reason: why.length
@@ -235,6 +299,7 @@ function parseArgs(argv) {
   const o = {
     root: ROOT,
     base: "origin/main",
+    baseSha: null,
     map: DEFAULT_MAP,
     maxAgeDays: 14,
     json: false,
@@ -249,6 +314,7 @@ function parseArgs(argv) {
       return argv[++i];
     };
     if (a === "--base") o.base = next();
+    else if (a === "--base-sha") o.baseSha = next();
     else if (a === "--root") o.root = resolve(next());
     else if (a === "--map") o.map = next();
     else if (a === "--files") o.files = next();
@@ -276,6 +342,7 @@ function git(root, args) {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024, // package-lock.json
   });
 }
 
@@ -400,11 +467,18 @@ function main() {
   }
   decision ??= selectTests({
     changed,
+    versionBumps: o.baseSha
+      ? versionOnly(
+          changed,
+          (f) => git(o.root, ["show", `${o.baseSha}:${f}`]),
+          (f) => readFileSync(resolve(o.root, f), "utf8"),
+        )
+      : [],
     map: loadMap(o.root, o.map),
     allTests,
     now: o.now ?? new Date(),
     maxAgeDays: o.maxAgeDays,
-    readTest: (t) => {
+    readFile: (t) => {
       const p = resolve(o.root, t);
       return existsSync(p) ? readFileSync(p, "utf8") : "";
     },

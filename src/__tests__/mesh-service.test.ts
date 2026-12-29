@@ -929,14 +929,28 @@ describe("MeshService exec + filesystem channel", () => {
         }),
     });
     const dir = await mkdtemp(join(tmpdir(), "talon-stream-liar-"));
-    const res = await service.pullFileFromDevice(
-      "phone",
-      "/sdcard/x.bin",
-      join(dir, "x.bin"),
-    );
-    expect(res.ok).toBe(false);
-    expect(res.text).toContain("no upload arrived");
-  }, 20_000);
+    // The service waits 15 s for the missing upload. Step the clock instead,
+    // letting real file I/O run between steps.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let settled = false;
+      const pull = service
+        .pullFileFromDevice("phone", "/sdcard/x.bin", join(dir, "x.bin"))
+        .finally(() => {
+          settled = true;
+        });
+      for (let second = 0; second < 20 && !settled; second++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        await new Promise((r) => setImmediate(r));
+      }
+      expect(settled).toBe(true);
+      const res = await pull;
+      expect(res.ok).toBe(false);
+      expect(res.text).toContain("no upload arrived");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("refuses exec to an offline device without waiting", async () => {
     const service = await tempService({ commandTimeoutMs: 5_000 });
