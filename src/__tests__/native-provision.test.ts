@@ -597,6 +597,214 @@ describe("mempalace provisioner", () => {
     expect(outcome.warnings.join(" ")).toContain("autoUpdate is off");
   });
 
+  describe("install that can't store memories (tokenizers 1.x)", () => {
+    /** A venv whose pip swaps tokenizers, unless `pipOk` is false. */
+    const brokenVenv = (opts: { version?: string; pipOk?: boolean } = {}) => {
+      const p = dir();
+      const pip = opts.pipOk ?? true;
+      let version = opts.version ?? MEMPALACE_PINNED_VERSION;
+      let tokenizers = "1.0.0";
+      const exec = fakeExec([
+        {
+          match: (_c, a) =>
+            has(a, "-c") && String(a.at(-1)).includes("importlib.metadata"),
+          get result() {
+            return { ok: true, stdout: `${tokenizers} ${version}\n` };
+          },
+        },
+        {
+          match: (_c, a) => {
+            if (!has(a, "pip")) return false;
+            const spec = a.find((x) => x.startsWith("mempalace=="));
+            if (pip && spec) {
+              version = spec.split("==")[1];
+              if (has(a, "tokenizers<1")) tokenizers = "0.22.1";
+            }
+            return true;
+          },
+          result: pip
+            ? { ok: true }
+            : { ok: false, stderr: "network unreachable" },
+        },
+      ]);
+      return {
+        p,
+        exec,
+        pips: () => exec.calls.filter((c) => has(c.args, "pip")),
+        deps: {
+          exec,
+          defaultManagedPython: p.python,
+          statePath: p.state,
+          pathExists: (x: string) => x === p.python || x === p.venv,
+        },
+      };
+    };
+
+    it("is repaired before boot continues, once", async () => {
+      const { p, deps, pips, exec } = brokenVenv();
+      const section = { pythonPath: p.python, palacePath: p.palace };
+      const outcome = await provisionMempalace(section, deps);
+      expect(outcome.status).toBe("ready");
+      expect(outcome.version).toBe(MEMPALACE_PINNED_VERSION);
+      expect(outcome.background).toBeUndefined();
+      expect(outcome.actions).toEqual([
+        expect.stringContaining(
+          "repaired mempalace: replaced tokenizers 1.0.0",
+        ),
+      ]);
+      expect(pips()).toHaveLength(1);
+      expect(pips()[0].args).not.toContain("--force-reinstall");
+      // Nothing it ran was given the palace, and the venv was not rebuilt.
+      expect(exec.calls.some((c) => has(c.args, p.palace))).toBe(false);
+      expect(exec.calls.some((c) => has(c.args, "venv"))).toBe(false);
+
+      const again = await provisionMempalace(section, deps);
+      expect(again.status).toBe("ready");
+      expect(again.actions).toHaveLength(0);
+      expect(pips()).toHaveLength(1);
+    });
+
+    it("leaves an install on a usable tokenizers alone", async () => {
+      const p = dir();
+      for (const tokenizers of ["0.22.1", "0.15.0", "-"]) {
+        const exec = fakeExec([
+          probeRule(`${tokenizers} ${MEMPALACE_PINNED_VERSION}`),
+        ]);
+        const outcome = await provisionMempalace(
+          { pythonPath: p.python, palacePath: p.palace },
+          {
+            exec,
+            defaultManagedPython: p.python,
+            statePath: p.state,
+            pathExists: (x) => x === p.python,
+          },
+        );
+        expect(outcome.status).toBe("ready");
+        expect(outcome.warnings).toHaveLength(0);
+        expect(exec.calls).toHaveLength(1);
+      }
+    });
+
+    it("keeps the install when the repair fails, says so, and backs off", async () => {
+      const { p, deps, pips, exec } = brokenVenv({ pipOk: false });
+      const section = { pythonPath: p.python, palacePath: p.palace };
+      const outcome = await provisionMempalace(section, deps);
+      expect(outcome.status).toBe("degraded");
+      expect(outcome.version).toBe(MEMPALACE_PINNED_VERSION);
+      expect(outcome.warnings.join(" ")).toContain(
+        "storing and searching memories fails",
+      );
+      expect(outcome.warnings.join(" ")).toContain("network unreachable");
+      expect(exec.calls.some((c) => has(c.args, "venv"))).toBe(false);
+
+      const before = pips().length;
+      const gated = await provisionMempalace(section, deps);
+      expect(gated.status).toBe("degraded");
+      expect(pips()).toHaveLength(before);
+    });
+
+    it("does not call a repair done while tokenizers is still too new", async () => {
+      const p = dir();
+      const exec = fakeExec([
+        probeRule(`1.0.0 ${MEMPALACE_PINNED_VERSION}`),
+        { match: (_c, a) => has(a, "pip"), result: { ok: true } },
+      ]);
+      const outcome = await provisionMempalace(
+        { pythonPath: p.python, palacePath: p.palace },
+        {
+          exec,
+          defaultManagedPython: p.python,
+          statePath: p.state,
+          pathExists: (x) => x === p.python,
+        },
+      );
+      expect(outcome.status).toBe("degraded");
+      expect(outcome.warnings.join(" ")).toContain("still 1.0.0");
+      expect(loadProvisionState(p.state).failureCount).toBe(1);
+    });
+
+    it("with autoUpdate off, repairs without changing the mempalace version", async () => {
+      const { p, deps, pips } = brokenVenv({ version: "3.8.0" });
+      const outcome = await provisionMempalace(
+        { pythonPath: p.python, palacePath: p.palace, autoUpdate: false },
+        deps,
+      );
+      expect(outcome.version).toBe("3.8.0");
+      expect(pips()[0].args).toContain("mempalace==3.8.0");
+    });
+
+    it("upgrades and repairs in one install when the version is behind too", async () => {
+      const { p, deps, pips } = brokenVenv({ version: "3.8.0" });
+      const outcome = await provisionMempalace(
+        { pythonPath: p.python, palacePath: p.palace, autoProvision: false },
+        deps,
+      );
+      expect(outcome.version).toBe(MEMPALACE_PINNED_VERSION);
+      expect(outcome.actions.join(" ")).toContain("repaired mempalace");
+      expect(outcome.actions.join(" ")).toContain("upgraded mempalace 3.8.0");
+      expect(pips()).toHaveLength(1);
+    });
+
+    it("with autoProvision off, gives the command instead", async () => {
+      const { p, deps, pips } = brokenVenv();
+      const outcome = await provisionMempalace(
+        { pythonPath: p.python, palacePath: p.palace, autoProvision: false },
+        deps,
+      );
+      expect(outcome.status).toBe("degraded");
+      expect(outcome.warnings.join(" ")).toContain(
+        `-m pip install --upgrade 'tokenizers<1' 'mempalace==${MEMPALACE_PINNED_VERSION}'`,
+      );
+      expect(pips()).toHaveLength(0);
+    });
+
+    it("never touches an operator-managed install, only advises", async () => {
+      const p = dir();
+      const cases: Array<[string, string]> = [
+        ["/srv/venv/bin/python", "pip install --upgrade 'tokenizers<1'"],
+        [
+          "/h/.local/share/uv/tools/mempalace/bin/python",
+          "uv tool install --force --with 'tokenizers<1'",
+        ],
+        [
+          "/h/.local/pipx/venvs/mempalace/bin/python",
+          "pipx inject --force mempalace 'tokenizers<1'",
+        ],
+      ];
+      for (const [python, command] of cases) {
+        const exec = fakeExec([probeRule(`1.0.0 ${MEMPALACE_PINNED_VERSION}`)]);
+        const outcome = await provisionMempalace(
+          { pythonPath: python, palacePath: p.palace },
+          {
+            exec,
+            defaultManagedPython: p.python,
+            statePath: p.state,
+            pathExists: () => true,
+          },
+        );
+        expect(outcome.warnings.join(" ")).toContain(command);
+        expect(exec.calls).toHaveLength(1);
+      }
+    });
+
+    it("shows up in doctor, with what happens next", async () => {
+      const p = dir();
+      const inspect = (section: Parameters<typeof inspectMempalace>[0]) =>
+        inspectMempalace(section, {
+          exec: fakeExec([probeRule(`1.0.0 ${MEMPALACE_PINNED_VERSION}`)]),
+          defaultManagedPython: p.python,
+          pathExists: () => true,
+        });
+      const [managed] = await inspect({ pythonPath: p.python });
+      expect(managed).toMatchObject({ status: "warn", issue: true });
+      expect(managed.label).toContain("can't store memories");
+      expect(managed.detail).toContain("repairs itself at next talon start");
+      const [external] = await inspect({ pythonPath: "/srv/venv/bin/python" });
+      expect(external.status).toBe("fail");
+      expect(external.detail).toContain("'tokenizers<1'");
+    });
+  });
+
   it("resolveMempalacePaths applies defaults and expands ~", () => {
     const { pythonPath, palacePath } = resolveMempalacePaths(
       { pythonPath: "~/venv/bin/python" },

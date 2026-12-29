@@ -16,7 +16,10 @@
  *      rolls back to the previous version before reporting.
  *   2. Version drift reconciles in the background — boot never blocks on
  *      pip when a usable install exists.
- *   3. Destructive healing (venv --clear) only ever targets the
+ *   3. An install that starts but can't store or search memories (see
+ *      TOKENIZERS_BELOW) is repaired before boot continues. The palace
+ *      lives outside the venv and is never touched.
+ *   4. Destructive healing (venv --clear) only ever targets the
  *      Talon-owned venv, and only when it is already unusable.
  */
 
@@ -50,13 +53,17 @@ import { userHome } from "../../util/fs-path.js";
 export const MEMPALACE_PINNED_VERSION = "3.10.0";
 
 /**
- * Extra pip requirements for the managed venv: caps on transitive deps that
- * mempalace and chromadb leave open. tokenizers 1.0.0 (15 Dec 2026) dropped
- * `Tokenizer.enable_truncation`, which chromadb's embedder calls, so every
- * drawer write fails with an AttributeError on a fresh install. Drop the cap
- * once chromadb supports tokenizers 1.x.
+ * First tokenizers release chromadb's embedder can't use. 1.0.0 (15 Dec 2026)
+ * dropped `Tokenizer.enable_truncation`, and neither mempalace nor chromadb
+ * caps it, so an install made since then starts normally but fails every
+ * drawer write with an AttributeError. Installs keep below it, and a managed
+ * venv that already has it is repaired. Drop this once chromadb supports
+ * tokenizers 1.x.
  */
-export const MEMPALACE_CONSTRAINTS = ["tokenizers<1"];
+const TOKENIZERS_BELOW = "1";
+
+/** Extra pip requirements for every mempalace install Talon makes or advises. */
+export const MEMPALACE_CONSTRAINTS = [`tokenizers<${TOKENIZERS_BELOW}`];
 
 /** Minimum python for the managed venv (matches mempalace's supported floor). */
 const PYTHON_MIN = { major: 3, minor: 10 };
@@ -74,15 +81,15 @@ const WING_MIGRATION = "wing-names";
 const WING_MIGRATION_MIN_VERSION = "3.4.0";
 
 /**
- * One subprocess proves both facts that matter: the dist is installed
- * (metadata resolves) and the MCP server module actually imports. The
- * version is printed and flushed BEFORE the import: mempalace's
- * mcp_server rebinds sys.stdout to stderr at import time to protect the
- * JSON-RPC channel from stray prints, so anything printed after it
- * lands on the wrong stream.
+ * One subprocess proves the facts that matter: the dist is installed
+ * (metadata resolves), which tokenizers it runs on ("-" when absent), and
+ * the MCP server module actually imports. The versions are printed and
+ * flushed BEFORE the import: mempalace's mcp_server rebinds sys.stdout to
+ * stderr at import time to protect the JSON-RPC channel from stray prints,
+ * so anything printed after it lands on the wrong stream.
  */
 const HEALTH_SNIPPET =
-  "import importlib.metadata as m, sys; print(m.version('mempalace')); sys.stdout.flush(); import mempalace.mcp_server";
+  "import importlib.metadata as m, sys; print(next((d.version for d in m.distributions(name='tokenizers')), '-'), m.version('mempalace')); sys.stdout.flush(); import mempalace.mcp_server";
 
 const PROBE_TIMEOUT_MS = 60_000;
 const VENV_TIMEOUT_MS = 120_000;
@@ -130,6 +137,8 @@ export interface MempalaceProvisionDeps {
 interface HealthProbe {
   healthy: boolean;
   version?: string;
+  /** Installed tokenizers version, set only when chromadb can't use it. */
+  badTokenizers?: string;
   error?: string;
 }
 
@@ -138,8 +147,19 @@ async function probeHealth(exec: ExecFn, python: string): Promise<HealthProbe> {
     timeoutMs: PROBE_TIMEOUT_MS,
   });
   if (result.ok) {
-    const version = result.stdout.trim().split(/\s+/).pop();
-    if (version) return { healthy: true, version };
+    const words = result.stdout.trim().split(/\s+/);
+    const version = words.pop();
+    const tokenizers = words.pop();
+    if (version) {
+      return {
+        healthy: true,
+        version,
+        badTokenizers:
+          tokenizers && compareVersions(tokenizers, TOKENIZERS_BELOW) >= 0
+            ? tokenizers
+            : undefined,
+      };
+    }
   }
   return { healthy: false, error: failDetail(result) };
 }
@@ -159,17 +179,25 @@ export function classifyExternalInstall(pythonPath: string): string {
   return "external";
 }
 
+/** What a bad tokenizers means for the user, shared by boot and doctor. */
+const cannotRemember = (tokenizers: string): string =>
+  `tokenizers ${tokenizers} is installed, which mempalace can't use, so storing and searching memories fails`;
+
 /**
  * The exact command that puts an operator-managed install on the pinned
- * version, per flavor. Works in both directions (a newer-than-pin
- * install reconciles down), hence the neutral name.
+ * version with a usable tokenizers, per flavor. Works in both directions (a
+ * newer-than-pin install reconciles down), hence the neutral name.
  */
 function reconcileHint(kind: string, python: string, target: string): string {
+  const caps = MEMPALACE_CONSTRAINTS.map((c) => `'${c}'`).join(" ");
   if (kind === "uv-tool") {
-    return `uv tool install --force 'mempalace==${target}'`;
+    const withCaps = MEMPALACE_CONSTRAINTS.map((c) => `--with '${c}'`);
+    return `uv tool install --force ${withCaps.join(" ")} 'mempalace==${target}'`;
   }
-  if (kind === "pipx") return `pipx install --force 'mempalace==${target}'`;
-  return `${python} -m pip install --upgrade 'mempalace==${target}'`;
+  if (kind === "pipx") {
+    return `pipx install --force 'mempalace==${target}' && pipx inject --force mempalace ${caps}`;
+  }
+  return `${python} -m pip install --upgrade ${caps} 'mempalace==${target}'`;
 }
 
 /** Single-flight guard: hot-reload must not stack concurrent pip runs. */
@@ -184,7 +212,7 @@ export async function provisionMempalace(
   const now = deps.now ?? Date.now;
   const home = deps.home ?? userHome();
   const pathExists = deps.pathExists ?? existsSync;
-  const target = section.version ?? MEMPALACE_PINNED_VERSION;
+  const pin = section.version ?? MEMPALACE_PINNED_VERSION;
 
   const { pythonPath: python, palacePath: palace } = resolveMempalacePaths(
     section,
@@ -200,8 +228,12 @@ export async function provisionMempalace(
     : { healthy: false, error: "interpreter not found" };
 
   if (!managed) {
-    return externalOutcome(python, target, probe, pathExists);
+    return externalOutcome(python, pin, probe, pathExists);
   }
+
+  // A repair with autoUpdate off keeps the version the operator is on.
+  const broken = probe.badTokenizers;
+  const target = broken && section.autoUpdate === false ? probe.version! : pin;
 
   // ── Talon-owned venv from here on ──
   const statePath =
@@ -220,10 +252,12 @@ export async function provisionMempalace(
     statePath,
     state,
     pathExists,
-    previous: probe.healthy ? { version: probe.version! } : undefined,
+    previous: probe.healthy
+      ? { version: probe.version!, badTokenizers: broken }
+      : undefined,
   };
 
-  if (probe.healthy && probe.version === target) {
+  if (probe.healthy && !broken && probe.version === target) {
     state.installedVersion = probe.version;
     markProvisionSuccess(statePath, state, target, now());
     const outcome: ProvisionOutcome = {
@@ -236,6 +270,41 @@ export async function provisionMempalace(
     await maybeMigratePalace(ctx, outcome);
     return outcome;
   }
+
+  const held = heldBack(section, probe, ctx);
+  if (held) return held;
+
+  if (probe.healthy && !broken) {
+    // Usable install at the wrong version: boot on it now, reconcile in
+    // the background — the venv path is stable, so the next MCP spawn
+    // picks the new version up without any further coordination.
+    return {
+      status: "ready",
+      version: probe.version,
+      kind: "managed-venv",
+      actions: [],
+      warnings: [
+        `installed ${probe.version}, pinned ${target} — upgrading in the background`,
+      ],
+      background: () => runReconcileSingleFlight(ctx),
+    };
+  }
+
+  // Broken, absent, or unable to store memories: provisioning is the only
+  // way to a working plugin, so this path blocks (that boot pays once). A
+  // background repair would leave a server that already loaded the bad
+  // tokenizers failing until it is next restarted.
+  return runReconcileSingleFlight(ctx);
+}
+
+/** Why this pass installs nothing: a setting says so, or a retry isn't due. */
+function heldBack(
+  section: MempalaceSection,
+  probe: HealthProbe,
+  ctx: ReconcileContext,
+): ProvisionOutcome | undefined {
+  const { python, target, state, now } = ctx;
+  const broken = probe.badTokenizers;
 
   // autoProvision governs creating/healing an unusable venv; autoUpdate
   // governs reconciling a working one. Independent settings, so a
@@ -253,7 +322,21 @@ export async function provisionMempalace(
     };
   }
 
-  if (probe.healthy && section.autoUpdate === false) {
+  // Repairing is healing, so it follows autoProvision, not autoUpdate. A
+  // pending version change repairs it anyway, so that still goes ahead.
+  if (broken && probe.version === target && section.autoProvision === false) {
+    return {
+      status: "degraded",
+      version: probe.version,
+      kind: "managed-venv",
+      actions: [],
+      warnings: [
+        `${cannotRemember(broken)}; autoProvision is off, so repair it with: ${reconcileHint("managed-venv", python, probe.version!)}`,
+      ],
+    };
+  }
+
+  if (probe.healthy && !broken && section.autoUpdate === false) {
     return {
       status: "ready",
       version: probe.version,
@@ -286,26 +369,7 @@ export async function provisionMempalace(
           error: state.lastError,
         };
   }
-
-  if (probe.healthy) {
-    // Usable install at the wrong version: boot on it now, reconcile in
-    // the background — the venv path is stable, so the next MCP spawn
-    // picks the new version up without any further coordination.
-    return {
-      status: "ready",
-      version: probe.version,
-      kind: "managed-venv",
-      actions: [],
-      warnings: [
-        `installed ${probe.version}, pinned ${target} — upgrading in the background`,
-      ],
-      background: () => runReconcileSingleFlight(ctx),
-    };
-  }
-
-  // Broken or absent: provisioning is the only way to a working plugin,
-  // so this path blocks (first boot pays the install once).
-  return runReconcileSingleFlight(ctx);
+  return undefined;
 }
 
 function externalOutcome(
@@ -339,6 +403,11 @@ function externalOutcome(
     };
   }
   const warnings: string[] = [];
+  if (probe.badTokenizers) {
+    warnings.push(
+      `${cannotRemember(probe.badTokenizers)} — operator-managed (${kind}), repair with: ${reconcileHint(kind, python, probe.version!)}`,
+    );
+  }
   if (compareVersions(probe.version!, target) !== 0) {
     warnings.push(
       `installed ${probe.version}, Talon pins ${target} — operator-managed (${kind}), reconcile with: ${hint}`,
@@ -365,7 +434,7 @@ interface ReconcileContext {
   state: ProvisionState;
   pathExists: (p: string) => boolean;
   /** A working install that existed before this pass, if any. */
-  previous?: { version: string };
+  previous?: { version: string; badTokenizers?: string };
 }
 
 async function runReconcileSingleFlight(
@@ -402,9 +471,7 @@ async function reconcile(ctx: ReconcileContext): Promise<ProvisionOutcome> {
       // reporting — "staying on X" must be true, not assumed.
       const kept = await ensurePrevious(ctx, ctx.previous.version);
       if (kept) {
-        warnings.push(
-          `upgrade to ${target} failed (${error}) — staying on working ${kept.version}${kept.restored ? " (rolled back)" : ""}, will retry with backoff`,
-        );
+        warnings.push(keptWarning(kept, target, error));
         return {
           status: "degraded",
           version: kept.version,
@@ -514,11 +581,13 @@ async function reconcile(ctx: ReconcileContext): Promise<ProvisionOutcome> {
     );
   }
 
-  actions.push(
-    ctx.previous
-      ? `upgraded mempalace ${ctx.previous.version} → ${target}`
-      : `installed mempalace ${target}`,
-  );
+  if (verify.badTokenizers) {
+    return await fail(
+      `tokenizers is still ${verify.badTokenizers} after install`,
+    );
+  }
+
+  actions.push(...installActions(ctx.previous, target));
   ctx.state.installedVersion = target;
   markProvisionSuccess(ctx.statePath, ctx.state, target, ctx.now());
 
@@ -533,6 +602,37 @@ async function reconcile(ctx: ReconcileContext): Promise<ProvisionOutcome> {
   return outcome;
 }
 
+/** What a successful pass did, for the log and the post-update report. */
+function installActions(
+  previous: ReconcileContext["previous"],
+  target: string,
+): string[] {
+  if (!previous) return [`installed mempalace ${target}`];
+  const done: string[] = [];
+  if (previous.badTokenizers) {
+    done.push(
+      `repaired mempalace: replaced tokenizers ${previous.badTokenizers}, which broke storing and searching memories`,
+    );
+  }
+  if (previous.version !== target) {
+    done.push(`upgraded mempalace ${previous.version} → ${target}`);
+  }
+  return done;
+}
+
+interface KeptInstall {
+  version: string;
+  badTokenizers?: string;
+  restored: boolean;
+}
+
+/** What a failed pass leaves the user with. */
+function keptWarning(kept: KeptInstall, target: string, error: string): string {
+  return kept.badTokenizers
+    ? `${cannotRemember(kept.badTokenizers)}; repair failed (${error}), will retry with backoff`
+    : `upgrade to ${target} failed (${error}) — staying on working ${kept.version}${kept.restored ? " (rolled back)" : ""}, will retry with backoff`;
+}
+
 /**
  * After a failed upgrade: confirm the previous install still serves, or
  * reinstall it. Returns what is serving now, or undefined when the venv
@@ -542,9 +642,15 @@ async function reconcile(ctx: ReconcileContext): Promise<ProvisionOutcome> {
 async function ensurePrevious(
   ctx: ReconcileContext,
   previous: string,
-): Promise<{ version: string; restored: boolean } | undefined> {
+): Promise<KeptInstall | undefined> {
   const still = await probeHealth(ctx.exec, ctx.python);
-  if (still.healthy) return { version: still.version!, restored: false };
+  if (still.healthy) {
+    return {
+      version: still.version!,
+      badTokenizers: still.badTokenizers,
+      restored: false,
+    };
+  }
   const rollback = await ctx.exec(
     ctx.python,
     [
@@ -560,7 +666,11 @@ async function ensurePrevious(
   if (!rollback.ok) return undefined;
   const after = await probeHealth(ctx.exec, ctx.python);
   return after.healthy
-    ? { version: after.version!, restored: true }
+    ? {
+        version: after.version!,
+        badTokenizers: after.badTokenizers,
+        restored: true,
+      }
     : undefined;
 }
 
@@ -658,6 +768,20 @@ export async function inspectMempalace(
             ? `not importable (${probe.error}); automatic healing disabled (mempalace.autoProvision: false) — repair manually or re-enable it`
             : "self-heals at next talon start"
           : `mempalace not importable from ${python} (${probe.error}) — install with: ${hint}`,
+        issue: true,
+      },
+    ];
+  }
+  if (probe.badTokenizers) {
+    return [
+      {
+        label: `MemPalace ${probe.version} can't store memories (${flavor})`,
+        status: managed && !provisionOff ? "warn" : "fail",
+        detail: `${cannotRemember(probe.badTokenizers)}; ${
+          managed && !provisionOff
+            ? "repairs itself at next talon start"
+            : `repair with: ${reconcileHint(flavor, python, probe.version!)}`
+        }`,
         issue: true,
       },
     ];
