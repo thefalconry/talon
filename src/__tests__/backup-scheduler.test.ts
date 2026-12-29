@@ -279,6 +279,53 @@ describe("the failure path", () => {
     expect(sent.at(-1)).toMatch(/Backups are succeeding again/);
   });
 
+  it("alerts once per streak when a remote target stops taking uploads", async () => {
+    const { activeAlerts, resetAlertsForTest } =
+      await import("../core/frontend-runtime/alerts.js");
+    const sent: string[] = [];
+    resetAlertsForTest(async (text) => {
+      sent.push(text);
+    });
+    const home = mkdtempSync(join(tmpdir(), "talon-sched-remote-"));
+    let status: "failed" | "uploaded" = "failed";
+    _backupDeps.build = (async () => manifest("m-1")) as never;
+    _backupDeps.pruneLocal = (async () => undefined) as never;
+    _backupDeps.pruneRemote = (async () => undefined) as never;
+    _backupDeps.discover = (async () => [
+      { id: "drive", name: "Drive", ready: true },
+    ]) as never;
+    _backupDeps.upload = (async (m: Manifest) => {
+      m.remote.drive =
+        status === "failed"
+          ? { status, error: "credentials revoked" }
+          : { status, uploadedAt: Date.now() };
+      return m;
+    }) as never;
+    await initBackup({
+      settings: resolveBackupSettings({ enabled: false }),
+      home,
+    });
+
+    // The run itself succeeds: the snapshot is safe on this machine.
+    await runBackup({ kind: "backup", trigger: "manual" });
+    vi.advanceTimersByTime(12 * HOUR);
+    await runBackup({ kind: "backup", trigger: "manual" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/not reaching drive: credentials revoked/);
+    expect(activeAlerts().map((a) => a.key)).toEqual(["backup.remote.drive"]);
+
+    status = "uploaded";
+    await runBackup({ kind: "backup", trigger: "manual" });
+    expect(activeAlerts()).toEqual([]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatch(/Backups are reaching drive again/);
+
+    // A new streak is news again.
+    status = "failed";
+    await runBackup({ kind: "backup", trigger: "manual" });
+    expect(sent).toHaveLength(3);
+  });
+
   it("skips scheduled ticks while the backoff window is armed", async () => {
     const home = mkdtempSync(join(tmpdir(), "talon-sched-backoff-"));
     const build = vi.fn(async () => {

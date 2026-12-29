@@ -40,7 +40,11 @@ import {
   localRetention,
   remoteRetention,
 } from "./retention/policy.js";
-import { discoverTargets, selectTargets } from "./targets.js";
+import {
+  discoverTargets,
+  selectTargets,
+  type BackupTarget,
+} from "./targets.js";
 import { pruneRemote, uploadSnapshot } from "./upload.js";
 import type { BackupSettings, Manifest, SnapshotKind } from "./types.js";
 
@@ -179,7 +183,12 @@ async function executeRun(request: RunRequest): Promise<Manifest> {
         settings.targets,
       );
       if (targets.length > 0) {
-        await _backupDeps.upload(manifest, targets, state.home);
+        const uploaded = await _backupDeps.upload(
+          manifest,
+          targets,
+          state.home,
+        );
+        await reportRemotes(uploaded, targets);
         await _backupDeps.pruneRemote(targets, remoteRetention(settings));
       }
     }
@@ -227,6 +236,42 @@ async function reportFailure(message: string, until: number): Promise<void> {
     .catch(() => {
       /* the notifier logs its own failures */
     });
+}
+
+/** Targets already reported as failing; cleared by the next good upload. */
+const failingRemotes = new Set<string>();
+
+/**
+ * Tell the admin when a target stops taking uploads, and when it recovers.
+ * A failed upload doesn't fail the run (the snapshot is safe locally), so
+ * without this the off-machine copies could be stale for weeks with only a
+ * log line to show for it. Once per streak, like a failed run.
+ */
+async function reportRemotes(
+  manifest: Manifest,
+  targets: readonly BackupTarget[],
+): Promise<void> {
+  for (const { id } of targets) {
+    const remote = manifest.remote[id];
+    if (!remote) continue;
+    const key = `backup.remote.${id}`;
+    if (remote.status === "uploaded") {
+      if (failingRemotes.delete(id))
+        resolveAlert(key, `Backups are reaching ${id} again.`);
+      continue;
+    }
+    if (failingRemotes.has(id)) continue;
+    failingRemotes.add(id);
+    const reason = faultText(remote.error ?? "no reason given", 300);
+    const text = `Backups are not reaching ${id}: ${reason}. Snapshots are still kept on this machine.`;
+    if (state.notify === notifyAdmin) {
+      raiseAlert(key, text, { severity: "warn" });
+    } else {
+      await state.notify(`⚠️ ${text}`).catch(() => {
+        /* the notifier logs its own failures */
+      });
+    }
+  }
 }
 
 /**
@@ -495,5 +540,6 @@ export function _resetBackupScheduler(): void {
   state.lastSnapshotId = undefined;
   state.lastError = undefined;
   state.keyProblem = undefined;
+  failingRemotes.clear();
   backoff.succeed();
 }
