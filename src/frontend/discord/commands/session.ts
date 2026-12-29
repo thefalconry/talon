@@ -22,12 +22,13 @@ import {
 import {
   performSessionReset,
   collectSessionStatus,
+  formatStopReply,
 } from "../../presentation/session-status.js";
 import {
   formatCacheTempLine,
   formatDaemonLine,
 } from "../../presentation/status-context.js";
-import { stopCurrentTurn } from "../../../core/engine/dispatcher.js";
+import { stopChatTurns } from "../../../core/engine/dispatcher.js";
 import { reply } from "./interaction.js";
 
 export async function handleReset(
@@ -51,12 +52,7 @@ export async function handleStop(
   i: ChatInputCommandInteraction,
   chatId: string,
 ): Promise<void> {
-  const outcome = stopCurrentTurn(chatId);
-  await reply(
-    i,
-    outcome.ok ? "⏹ Stop requested." : "No response is currently running.",
-    true,
-  );
+  await reply(i, formatStopReply(stopChatTurns(chatId)), true);
 }
 
 export async function handleStatus(

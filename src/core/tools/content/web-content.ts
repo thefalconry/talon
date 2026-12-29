@@ -5,8 +5,8 @@
  * trusted on their own.
  */
 
-import * as cheerio from "cheerio";
 import { fileTypeFromBuffer } from "file-type";
+import { htmlBody, htmlText, parseHtml } from "./html.js";
 
 /** Binary categories whose content Talon validates against magic bytes. */
 export type BinaryKind = "image" | "pdf" | "zip";
@@ -71,13 +71,23 @@ export function decodeText(buffer: Buffer, contentType: string): string {
   }
 }
 
-/** Extract readable text from HTML using cheerio (proper DOM parser). */
+/** Elements whose content is not part of the page's readable text. */
+const NON_CONTENT = new Set([
+  "script",
+  "style",
+  "noscript",
+  "iframe",
+  "svg",
+  "nav",
+  "footer",
+  "header",
+]);
+
+/** Extract the readable text of an HTML page, whitespace collapsed. */
 export function extractText(html: string, maxLength = 8000): string {
-  const $ = cheerio.load(html);
-  // Remove non-content elements
-  $("script, style, noscript, iframe, svg, nav, footer, header").remove();
-  // Get text content, normalize whitespace
-  const text = $("body").text().replace(/\s+/g, " ").trim();
+  const body = htmlBody(parseHtml(html));
+  if (!body) return "";
+  const text = htmlText(body, NON_CONTENT).replace(/\s+/g, " ").trim();
   return text.slice(0, maxLength);
 }
 

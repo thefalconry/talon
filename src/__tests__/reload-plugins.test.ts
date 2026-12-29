@@ -14,18 +14,6 @@ vi.mock("write-file-atomic", () => ({
   default: { sync: vi.fn() },
 }));
 
-// Mock cheerio (required by gateway-actions via extractText)
-vi.mock("cheerio", () => ({
-  load: vi.fn(() => {
-    const $ = (_sel: string) => ({
-      remove: vi.fn(),
-      text: () => "",
-    });
-    ($ as any).root = vi.fn();
-    return $;
-  }),
-}));
-
 // Mocks needed for handler.ts (getActiveQuery) transitive imports
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
   query: vi.fn(),

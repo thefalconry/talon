@@ -127,7 +127,7 @@ export const agentTools: ToolDefinition[] = [
         .boolean()
         .optional()
         .describe(
-          "Spawn even when the target backend's plan headroom is below the deployment's floor (agents.minHeadroomPct). Default false. Only when the work cannot wait for the reset.",
+          "Spawn even when the target backend's plan headroom is below the deployment's floor (agents.minHeadroomPct), or its circuit breaker is open (a success then closes the breaker). Default false. Only when the work cannot wait for the reset.",
         ),
       chat_id: agentChatId,
     },
@@ -138,9 +138,23 @@ export const agentTools: ToolDefinition[] = [
   {
     name: "list_agents",
     description:
-      "List this chat's sub-agents (descendants included) with their state, backend, model, age and whether a result is available.",
-    schema: {},
-    execute: (_params, bridge) => bridge("list_agents", {}),
+      "List this chat's sub-agents (descendants included) with their state, backend, model, age and whether a result is available. By default only live agents and those settled in the last 6 hours; older ones are counted, not listed.",
+    schema: {
+      include_all: z
+        .boolean()
+        .optional()
+        .describe(
+          "List every agent this chat ever spawned, however long ago it settled. Default false.",
+        ),
+      since_hours: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "Show agents settled within this many hours, besides the live ones (default 6).",
+        ),
+    },
+    execute: (params, bridge) => bridge("list_agents", params),
     tag: "agents",
   },
 

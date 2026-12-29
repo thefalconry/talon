@@ -19,12 +19,13 @@ import { getBackendIdForChat } from "../../../core/engine/backend-controller/ind
 import {
   performSessionReset,
   collectSessionStatus,
+  formatStopReply,
 } from "../../presentation/session-status.js";
 import {
   formatCacheTempLine,
   formatDaemonLine,
 } from "../../presentation/status-context.js";
-import { stopCurrentTurn } from "../../../core/engine/dispatcher.js";
+import { stopChatTurns } from "../../../core/engine/dispatcher.js";
 import type { RegisterDeps } from "./state.js";
 
 export function registerSessionCommands(
@@ -40,10 +41,7 @@ export function registerSessionCommands(
   });
 
   bot.command("stop", async (ctx) => {
-    const outcome = stopCurrentTurn(String(ctx.chat.id));
-    await ctx.reply(
-      outcome.ok ? "⏹ Stop requested." : "No response is currently running.",
-    );
+    await ctx.reply(formatStopReply(stopChatTurns(String(ctx.chat.id))));
   });
 
   bot.command("status", async (ctx) => {

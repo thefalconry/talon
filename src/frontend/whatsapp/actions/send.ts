@@ -8,6 +8,7 @@ import type { AnyMessageContent, WAMessage, WASocket } from "baileys";
 import { log } from "../../../util/log.js";
 import type { ActionResult } from "../../../core/types.js";
 import { toWhatsAppChunks } from "../formatting.js";
+import { linkPreviewFor } from "../link-preview.js";
 import { lookupMessage, rememberMessage } from "../messages/message-store.js";
 import { pushMessage, type HistoryMessage } from "../../../storage/history.js";
 import type { WhatsAppChatInfo } from "../registry.js";
@@ -185,7 +186,7 @@ export async function sendText(
     const result = await sendContent(
       ctx,
       chat,
-      { text: chunk },
+      { text: chunk, linkPreview: await linkPreviewFor(chunk) },
       // Only the first chunk quotes — a quoted block on every bubble of a
       // long answer is noise.
       index === 0 && quoted ? { quoted } : {},

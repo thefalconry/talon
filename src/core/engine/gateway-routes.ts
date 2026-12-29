@@ -21,6 +21,10 @@ import {
   listClaudeAccountsWithStatus,
   removeClaudeAccount,
 } from "../auth/claude-accounts-admin.js";
+import {
+  listOpenBreakers,
+  resetBackendBreaker,
+} from "./backend-router/breaker.js";
 import { log, logError } from "../../util/log.js";
 import { checkGatewayTransport, hasValidGatewayToken } from "./gateway-auth.js";
 
@@ -291,6 +295,35 @@ const ROUTES: readonly GatewayRoute[] = [
           deleteCredentials: body.deleteCredentials !== false,
         }),
       );
+    },
+  },
+  {
+    // Backend run breakers — the transport for `talon backends`. The list
+    // is what the router is steering around right now.
+    method: "GET",
+    path: "/backends/breakers",
+    handle: ({ res }) =>
+      sendJson(res, 200, { ok: true, breakers: listOpenBreakers() }),
+  },
+  {
+    // Close one backend's breaker by hand (`talon backends reset <id>`):
+    // the operator knows the cause is gone (a re-login, a usage reset).
+    method: "POST",
+    path: "/backends/reset",
+    handle: async ({ req, res }) => {
+      const body = await readObjectBody(req, res);
+      if (!body) return;
+      if (typeof body.id !== "string" || !body.id) {
+        sendJson(res, 400, { ok: false, error: "id must be a string" });
+        return;
+      }
+      const was = resetBackendBreaker(body.id, "operator reset");
+      sendJson(res, 200, {
+        ok: true,
+        id: body.id,
+        wasOpen: was !== undefined,
+        ...(was ? { reason: was.reason } : {}),
+      });
     },
   },
   {

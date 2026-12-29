@@ -14,6 +14,7 @@ import {
   startPulseTimer,
   stopPulseTimer,
 } from "./core/background/pulse/pulse.js";
+import { stopResetRedeemer } from "./core/background/pulse/reset-redeemer.js";
 import { stopPlanAlerts } from "./core/background/pulse/plan-alerts.js";
 import {
   startHeartbeatTimer,
@@ -447,6 +448,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   });
   await shutdownStep("cron timer", stopCronTimer);
   await shutdownStep("plan alerts", stopPlanAlerts);
+  await shutdownStep("reset redeemer", stopResetRedeemer);
   await shutdownStep("trigger prune timer", () => {
     if (triggerPruneTimer) clearInterval(triggerPruneTimer);
     triggerPruneTimer = null;

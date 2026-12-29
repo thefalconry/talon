@@ -238,6 +238,7 @@ export async function ensureBooted(args: EnsureBootedArgs = {}): Promise<void> {
     pulseIntervalMs: 300_000,
     planAlerts: false,
     planAlertThreshold: 80,
+    autoRedeemResets: false,
     // Dreams read ~/.talon dream state and fire-and-forget a one-shot
     // agent mid-turn — nondeterministic in tests. Explicitly disabled.
     dream: false,

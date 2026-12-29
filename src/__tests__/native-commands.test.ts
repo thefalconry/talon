@@ -360,9 +360,21 @@ describe("/whatsapp", () => {
 
 describe("/update", () => {
   it("explains dev updates off a checkout and points at latest", async () => {
-    const chatId = await send("/update", OPERATOR);
+    const chatId = await send("/update dev", OPERATOR);
     expect(replies(chatId)[0]).toContain("`/update latest`");
     expect(updateToLatest).not.toHaveBeenCalled();
+  });
+
+  it("takes a bare /update to latest off a checkout", async () => {
+    updateToLatest.mockResolvedValueOnce("none");
+    await send("/update", OPERATOR);
+    await vi.waitFor(() =>
+      expect(updateToLatest).toHaveBeenCalledWith(
+        harness.runtime.config,
+        false,
+        expect.anything(),
+      ),
+    );
   });
 
   it("runs latest and restarts when it asks to", async () => {

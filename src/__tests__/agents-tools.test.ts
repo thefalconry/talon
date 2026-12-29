@@ -198,6 +198,37 @@ describe("chat-side actions", () => {
     expect(result.text).not.toContain("theirs");
   });
 
+  it("lists live agents and recently settled ones, and only counts the old ones (64 entries in production)", async () => {
+    const t0 = Date.now();
+    const old = live(CHAT, "settled-yesterday");
+    const now = vi.spyOn(Date, "now").mockReturnValue(t0 - 24 * 60 * 60_000);
+    agentRegistry.settle(old.id, { state: "done" });
+    now.mockReturnValue(t0 - 60 * 60_000);
+    const recent = live(CHAT, "settled-an-hour-ago");
+    agentRegistry.settle(recent.id, { state: "failed" });
+    now.mockRestore();
+    live(CHAT, "still-running");
+
+    const result = await asChat("list_agents");
+    expect(result.text).toContain("still-running");
+    expect(result.text).toContain("settled-an-hour-ago");
+    expect(result.text).not.toContain("settled-yesterday");
+    expect(result.text).toContain("Agents (2 of 3");
+    expect(result.text).toContain("1 agent(s) settled more than 6h ago");
+    expect(result.text).toContain("include_all: true");
+
+    const everything = await asChat("list_agents", { include_all: true });
+    expect(everything.text).toContain("settled-yesterday");
+    expect(everything.text).not.toContain("not shown");
+
+    const wider = await asChat("list_agents", { since_hours: 48 });
+    expect(wider.text).toContain("settled-yesterday");
+
+    const narrower = await asChat("list_agents", { since_hours: 0.5 });
+    expect(narrower.text).not.toContain("settled-an-hour-ago");
+    expect(narrower.text).toContain("still-running");
+  });
+
   it("never leaks the brief through status", async () => {
     const record = live(CHAT);
     const result = await asChat("agent_status", { agent_id: record.id });

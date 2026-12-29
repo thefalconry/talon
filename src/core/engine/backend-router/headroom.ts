@@ -23,7 +23,9 @@
  * the ceiling drops the backend whenever anything else is left:
  *
  *   - the backend's own telemetry reports a rejected credential
- *     (`UsageTelemetry.getAuthFailure`, e.g. the Codex usage endpoint's 401);
+ *     (`UsageTelemetry.getAuthFailure`, e.g. the Codex usage endpoint's 401)
+ *     or no credential at all (`UsageTelemetry.getMissingCredentials`, a
+ *     backend that was never signed in);
  *   - the run breaker is open (`breaker.ts`): an auth failure or repeated
  *     failures on runs routed there.
  *
@@ -31,6 +33,15 @@
  * `plan_usage` tool all ask, and a plan lookup can be a subprocess spawn. A
  * failed refresh keeps the last good value and flags it `stale` rather than
  * pretending the backend emptied.
+ *
+ * A kept value can outlive its own windows. A backend's telemetry serves
+ * its last good reading while its endpoint fails (claude-2's usage endpoint
+ * answering 401 in Dec 2026), so at 21:50 the router still saw "5h 86%
+ * used, resets 21:00" and refused spawns on it. A window whose `resetsAt`
+ * has passed has rolled over: it is read as 0% used (`lapsed`), and the
+ * reading is flagged `stale`, until a fresh one replaces it. This is applied
+ * on every read, like the breaker, because it depends on the clock, not on
+ * when the value was cached.
  */
 
 import type { Backend, PlanUsage } from "../../agent-runtime/capabilities.js";
@@ -41,7 +52,7 @@ import {
   listAvailableBackends,
 } from "../backend-controller/index.js";
 import { ledgerUsage } from "./ledger.js";
-import { openBreaker } from "./breaker.js";
+import { closeLimitBreakerOnHeadroom, openBreaker } from "./breaker.js";
 
 /** How long a headroom reading is reused before the source is asked again. */
 export const HEADROOM_CACHE_MS = 60_000;
@@ -317,10 +328,33 @@ async function defaultModelOf(
 }
 
 function authFailureOf(
-  usage: { getAuthFailure?(): string | undefined } | undefined,
+  usage:
+    | {
+        getAuthFailure?(): string | undefined;
+        getMissingCredentials?(): string | undefined;
+      }
+    | undefined,
 ): string | undefined {
   try {
-    return usage?.getAuthFailure?.call(usage) || undefined;
+    return (
+      missingCredentialsOf(usage) ||
+      usage?.getAuthFailure?.call(usage) ||
+      undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why a backend has no credential at all, per its own cheap check. Never
+ * throws: a check that fails says nothing, and the backend stays usable.
+ */
+export function missingCredentialsOf(
+  usage: { getMissingCredentials?(): string | undefined } | undefined,
+): string | undefined {
+  try {
+    return usage?.getMissingCredentials?.call(usage) || undefined;
   } catch {
     return undefined;
   }
@@ -394,7 +428,7 @@ export async function getBackendHeadroom(
   const now = options?.now ?? Date.now();
   const cached = cache.get(id);
   if (!options?.force && cached && now - cached.cachedAt < HEADROOM_CACHE_MS) {
-    return withBreaker(cached.value, now);
+    return withBreaker(withLapsedWindows(cached.value, now), now);
   }
 
   let value: BackendHeadroom;
@@ -406,6 +440,12 @@ export async function getBackendHeadroom(
       headroomFromLedger(id, label, config, now) ??
       unknownHeadroom(id, label, now);
     if (read.authFailure) value = unavailable(value, read.authFailure);
+    // A breaker a usage limit opened closes as soon as a reading taken
+    // after the trip shows room again: the limit lifted early (a usage
+    // reset) or on time, and waiting out the cool-off only idles the plan.
+    else if (plan?.limiting) {
+      closeLimitBreakerOnHeadroom(id, plan.limiting.percent, plan.fetchedAt);
+    }
   } catch {
     // The source is unreachable this minute. Keeping the last good reading
     // is the conservative answer: forgetting it would read as "empty" and
@@ -415,7 +455,47 @@ export async function getBackendHeadroom(
       : unknownHeadroom(id, label, now);
   }
   cache.set(id, { value, cachedAt: now });
-  return withBreaker(value, now);
+  return withBreaker(withLapsedWindows(value, now), now);
+}
+
+/** Whether a window's stated reset time has passed at `now`. */
+function hasLapsed(window: Window, now: number): boolean {
+  if (!window.resetsAt) return false;
+  const at = Date.parse(window.resetsAt);
+  return Number.isFinite(at) && at <= now;
+}
+
+/**
+ * A plan reading with every window whose reset has passed read as 0% used
+ * and marked `lapsed`; the reading itself when none has.
+ */
+export function lapsePlanWindows(usage: PlanUsage, now: number): PlanUsage {
+  if (!usage.windows.some((w) => hasLapsed(w, now))) return usage;
+  return {
+    ...usage,
+    windows: usage.windows.map((w) =>
+      hasLapsed(w, now) ? { ...w, percent: 0, lapsed: true } : w,
+    ),
+  };
+}
+
+/**
+ * Overlay the clock on a plan reading: windows that have reset since the
+ * read count as empty, and the figure is flagged stale so renderers say it
+ * is waiting on a fresh read. A reading already marked unavailable (a
+ * rejected login) stays as it is.
+ */
+function withLapsedWindows(
+  value: BackendHeadroom,
+  now: number,
+): BackendHeadroom {
+  if (value.source !== "plan" || !value.plan || value.unavailable) {
+    return value;
+  }
+  const plan = lapsePlanWindows(value.plan, now);
+  if (plan === value.plan) return value;
+  const fresh = headroomFromPlan(value.id, value.label, plan, value.model);
+  return fresh ? { ...fresh, stale: true } : value;
 }
 
 /** Mark a reading unusable: zero headroom, limiting window pinned at 100%. */

@@ -4,19 +4,19 @@
  * Drives a single-agent run on top of `@openai/agents`'s `run()` in streaming
  * mode. OpenAI-Agents-specific bits: building the `Agent` with the per-chat
  * MCP bundle, iterating the `StreamedRunResult` (see `events.ts`), and
- * `.cancel()` on terminator. The post-stream phases — accounting, the
+ * ending the run after a turn terminator (see `terminator.ts`). The post-stream phases — accounting, the
  * trailing-prose flow-violation retry, the result — are the shared ones in
  * `backend/runtime/turn/turn-phases.ts`.
  */
 
-import { Agent, run } from "@openai/agents";
+import { Agent, run, type Model } from "@openai/agents";
 import type {
   QueryParams,
   QueryResult,
 } from "../../runtime/turn/handler-types.js";
 import { getSession, incrementTurns } from "../../../storage/sessions.js";
 import { getChatSettings } from "../../../storage/chat-settings.js";
-import { log, logError, logWarn } from "../../../util/log.js";
+import { log, logError } from "../../../util/log.js";
 import { traceMessage } from "../../../util/trace.js";
 
 import {
@@ -51,13 +51,14 @@ import { getOrCreateBundle } from "../mcp-pool.js";
 import { OPENAI_AGENTS_BUILTIN_TOOLS } from "../builtins.js";
 import { activeAborts } from "./state.js";
 import { handleRunItem } from "./events.js";
+import { stopAtTurnTerminator } from "./terminator.js";
 
 // ── Local utility ───────────────────────────────────────────────────────────
 
 const errMsg = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
 
-/** The expected close on `end_turn` / a user interrupt: abort after the terminator. */
+/** The expected close on a user interrupt: the run was aborted on purpose. */
 const isTerminatorAbort = (state: StreamState, err: unknown): boolean =>
   state.turnTerminated &&
   (errMsg(err) === "AbortError" || /abort/i.test(errMsg(err)));
@@ -175,11 +176,12 @@ async function logRegisteredTools(
 
 // ── Stream loop ─────────────────────────────────────────────────────────────
 
-async function driveAgentRun(inputs: {
+/** @internal Exported for tests, which pass a fake `Model`. */
+export async function driveAgentRun(inputs: {
   chatId: string;
   prompt: string;
   systemPrompt: string;
-  activeModel: string;
+  activeModel: string | Model;
   mcpBundle: McpBundle;
   abortController: AbortController;
   state: StreamState;
@@ -202,6 +204,10 @@ async function driveAgentRun(inputs: {
     mcpServers: mcpBundle.servers,
     mcpConfig: { includeServerInToolNames: true },
   });
+  // End the run as soon as a terminator's tool output is in: no wrap-up
+  // model call, and the SDK finishes normally so the whole turn is saved
+  // to the session. Aborting here instead loses the turn (#1435).
+  stopAtTurnTerminator(agent);
 
   // Per-chat MemorySession so the SDK preserves the full multi-turn
   // record (model outputs, tool calls + results, reasoning items).
@@ -242,37 +248,13 @@ async function driveAgentRun(inputs: {
     // events are intentionally not surfaced — token-by-token streaming
     // would expose private chain-of-thought; the final-message event
     // is enough.
-
-    // Terminator-driven abort. The SDK emits TWO events for each tool
-    // call: `tool_called` (RPC about to run) and `tool_output` (RPC
-    // completed; message reached the frontend). We must NOT abort on
-    // `tool_called` — that cancels the in-flight RPC and the message
-    // never ships. Aborting on `tool_output` after we've flagged the
-    // turn terminated means delivery happened AND we skip the SDK's
-    // wrap-up round-trip (otherwise 5–10s of lingering typing).
-    if (
-      state.turnTerminated &&
-      event.type === "run_item_stream_event" &&
-      (event as { name?: string }).name === "tool_output" &&
-      !abortController.signal.aborted
-    ) {
-      log(
-        "agent",
-        `[${chatId}] terminator tool result received — aborting wrap-up`,
-      );
-      try {
-        abortController.abort();
-      } catch (err) {
-        logWarn("agent", `[${chatId}] abort failed: ${errMsg(err)}`);
-      }
-    }
   }
 
   // Await the final completion so usage + final state are populated.
-  // Safe to call even when we aborted via the terminator (resolves to
-  // the partial state).
+  // Safe to call after a user interrupt aborted the run (resolves to the
+  // partial state).
   await stream.completed.catch(() => {
-    /* swallow — aborted-by-terminator path */
+    /* swallow — interrupted-by-user path */
   });
 
   // Token usage from the underlying RunResult. The SDK aggregates

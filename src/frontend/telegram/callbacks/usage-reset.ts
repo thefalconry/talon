@@ -19,6 +19,7 @@ import type {
   BankedResetControl,
   BankedResetOffer,
 } from "../../../core/agent-runtime/capabilities.js";
+import { resetWindowName } from "../../../core/agent-runtime/reset-windows.js";
 import { getPooledBackend } from "../../../core/engine/backend-controller/index.js";
 import type { BackendUsageEntry } from "../../presentation/plan-usage-report.js";
 import { formatSmartTimestamp } from "../../../util/time.js";
@@ -94,18 +95,6 @@ export function usageResetKeyboard(
   ]);
 }
 
-const WINDOW_NAMES: Record<string, string> = {
-  five_hour: "5-hour",
-  seven_day: "weekly",
-  seven_day_overage_included: "weekly (incl. overage)",
-  seven_day_opus: "weekly Opus",
-  seven_day_sonnet: "weekly Sonnet",
-};
-
-function windowName(key: string): string {
-  return WINDOW_NAMES[key] ?? key.replace(/_/g, " ");
-}
-
 function when(iso: string | undefined): string | undefined {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) ? formatSmartTimestamp(t) : undefined;
@@ -127,10 +116,10 @@ export function renderResetConfirmation(
     "",
   ];
   if (grant.clears.length > 0) {
-    lines.push(`Clears: ${grant.clears.map(windowName).join(", ")}`);
+    lines.push(`Clears: ${grant.clears.map(resetWindowName).join(", ")}`);
     const current = grant.clears
       .filter((k) => grant.percentUsed[k] !== undefined)
-      .map((k) => `${windowName(k)} ${grant.percentUsed[k]}%`);
+      .map((k) => `${resetWindowName(k)} ${grant.percentUsed[k]}%`);
     if (current.length > 0) lines.push(`Right now: ${current.join(" · ")}`);
   }
   const by = when(grant.endsAt);
@@ -167,7 +156,7 @@ export function describeClaim(
       return (
         "✅ Reset used — " +
         (cleared.length > 0
-          ? `your ${cleared.map(windowName).join(", ")} limits are clear again.`
+          ? `your ${cleared.map(resetWindowName).join(", ")} limits are clear again.`
           : "your limits are clear again.") +
         left
       );

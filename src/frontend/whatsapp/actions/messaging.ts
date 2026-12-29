@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { proto } from "baileys";
 import { log } from "../../../util/log.js";
 import { toWhatsAppText } from "../formatting.js";
+import { linkPreviewFor } from "../link-preview.js";
 import { lookupMessage, resolveKey } from "../messages/message-store.js";
 import { recordPin, listPins, forgetPin } from "../messages/pins.js";
 import { tryAction } from "./try-action.js";
@@ -105,9 +106,12 @@ export const messagingHandlers: WhatsAppActionHandlers = {
       if (!text.trim()) {
         return { ok: false, error: "edit_message: text is required" };
       }
+      const edited = toWhatsAppText(text);
+      const linkPreview = await linkPreviewFor(edited);
       await boundedSend("edit", () =>
         ctx.sock.sendMessage(ctx.chat!.jid, {
-          text: toWhatsAppText(text),
+          text: edited,
+          linkPreview,
           edit: resolved.key,
         }),
       );

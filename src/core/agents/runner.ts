@@ -91,7 +91,12 @@ import { startWatchdog, type WatchdogHandle } from "./watchdog.js";
 import * as agentsRepo from "../../storage/agents/repo.js";
 import type { PersistedAgent } from "../../storage/agents/repo.js";
 import { agentRegistry } from "./registry.js";
-import { closeScratch, openScratch, scratchEnv } from "./scratch.js";
+import {
+  closeScratch,
+  keepScratchAlive,
+  openScratch,
+  scratchEnv,
+} from "./scratch.js";
 import type {
   AgentCaps,
   AgentParent,
@@ -283,6 +288,7 @@ async function resolveSpawnBackend(spec: AgentSpawnSpec): Promise<SpawnTarget> {
 async function spawnHeadroom(
   backendId: string,
   routed: BackendHeadroom | undefined,
+  options?: { force?: boolean },
 ): Promise<BackendHeadroom | null> {
   if (routed && routed.id === backendId) return routed;
   try {
@@ -290,7 +296,9 @@ async function spawnHeadroom(
     const label =
       listAvailableBackends(config).find(({ id }) => id === backendId)?.label ??
       backendId;
-    return await getBackendHeadroom(backendId, label, config);
+    return options
+      ? await getBackendHeadroom(backendId, label, config, options)
+      : await getBackendHeadroom(backendId, label, config);
   } catch {
     return null;
   }
@@ -332,6 +340,48 @@ function headroomRefusal(
   );
 }
 
+/**
+ * The breaker guard for a spawn pinned to `backendId`: a tool error while
+ * the backend's run breaker is open, else null.
+ *
+ * A breaker a plan limit opened is re-checked against a fresh usage reading
+ * first: a limit lifted early (a paid usage reset) shows as headroom, and
+ * `getBackendHeadroom` closes the breaker on it. `force` lets the spawn
+ * through an open breaker — the run is the probe: a success closes the
+ * breaker, a failure leaves it as it was.
+ */
+async function pinnedBreakerRefusal(
+  backendId: string,
+  force: boolean,
+): Promise<string | null> {
+  let tripped = openBreaker(backendId);
+  if (tripped?.limit) {
+    await spawnHeadroom(backendId, undefined, { force: true });
+    tripped = openBreaker(backendId);
+  }
+  if (!tripped) return null;
+  if (force) {
+    log(
+      "agents",
+      `spawn forced through the open breaker on ${backendId} (${tripped.reason})`,
+    );
+    return null;
+  }
+  const minutes = Math.max(1, Math.ceil((tripped.until - Date.now()) / 60_000));
+  const closes = tripped.limit
+    ? `It closes on its own in ~${minutes}m, or sooner as soon as a ` +
+      `plan-usage reading shows the limit lifted (plan_usage takes a fresh one).`
+    : `It half-opens on its own in ~${minutes}m; the next run there then ` +
+      `closes it on success or re-opens it on failure.`;
+  return (
+    `Backend "${backendId}" is failing right now (${tripped.reason}); its ` +
+    `circuit breaker is open. ${closes} Omit backend= to let routing pick ` +
+    `a healthy one, pass force: true to try this one anyway (a success ` +
+    `closes the breaker), or have the operator run ` +
+    `\`talon backends reset ${backendId}\`.`
+  );
+}
+
 /** Whether `agents.allowedBackends` (when set) lets an agent run here. */
 function isBackendAllowed(backendId: string): boolean {
   const allowed = capsHolder.caps.allowedBackends;
@@ -360,8 +410,36 @@ function errText(err: unknown): string {
 }
 
 /**
+ * The operator's `backendDefaults` entry for a backend, when the backend
+ * still accepts it. It outranks the backend's built-in default, the same
+ * precedence the router's `resolveRoutedModel` uses, so a spawn with no
+ * model runs what the operator chose rather than a code constant that may
+ * have gone stale. A configured id the backend rejects is skipped with a
+ * warning.
+ */
+async function configuredDefault(
+  backend: Backend,
+  backendId: string,
+): Promise<string | undefined> {
+  const configured = getPoolConfig()?.backendDefaults?.[backendId];
+  if (!configured) return undefined;
+  try {
+    if (await isModelValidForBackend(backend, configured)) return configured;
+  } catch {
+    // Validation failed outright: fall through to the backend default.
+  }
+  logWarn(
+    "agents",
+    `backendDefaults.${backendId} "${configured}" is not selectable on ` +
+      `that backend; using its built-in default instead.`,
+  );
+  return undefined;
+}
+
+/**
  * Resolve the model for a run: an explicit id is validated against the
- * backend, an absent one falls back to that backend's own default. Returns
+ * backend, an absent one falls back to `backendDefaults` for that backend,
+ * then to the backend's own default. Returns
  * the error text a tool should show instead of throwing.
  */
 async function resolveRun(
@@ -402,6 +480,8 @@ async function resolveRun(
     }
     return { ok: true, model: requested, background };
   }
+  const configured = await configuredDefault(backend, backendId);
+  if (configured) return { ok: true, model: configured, background };
   let fallback: string | null | undefined;
   try {
     fallback = await backend.models?.getDefaultModelId();
@@ -443,19 +523,9 @@ export async function spawnAgent(
   }
   // Routing already steers around open breakers; an explicit pin bypasses
   // it, so refuse here rather than burn a run on a backend known to fail.
-  const tripped = spec.backendId ? openBreaker(backendId) : undefined;
-  if (tripped) {
-    const minutes = Math.max(
-      1,
-      Math.ceil((tripped.until - Date.now()) / 60_000),
-    );
-    return {
-      ok: false,
-      error:
-        `Backend "${backendId}" is failing right now (${tripped.reason}); ` +
-        `its circuit breaker is open for another ~${minutes}m. Omit ` +
-        `backend= to let routing pick a healthy one.`,
-    };
+  if (spec.backendId) {
+    const refusal = await pinnedBreakerRefusal(backendId, spec.force === true);
+    if (refusal) return { ok: false, error: refusal };
   }
   const minHeadroomPct = capsHolder.caps.minHeadroomPct;
   if (!spec.force && minHeadroomPct > 0) {
@@ -792,8 +862,10 @@ async function runAgent(
   task.start();
 
   let settled: AgentRecord | null = null;
+  let stopScratchKeepAlive: (() => void) | undefined;
   try {
     const scratchDir = await openScratch(id);
+    if (scratchDir) stopScratchKeepAlive = keepScratchAlive(id);
     const params = await buildRunParams(
       record,
       spec,
@@ -889,6 +961,7 @@ async function runAgent(
       settled = settleFailure(id, task, err, trail.snapshot(), watch.stalled);
     }
   } finally {
+    stopScratchKeepAlive?.();
     windDown.cancel();
     watchdog.stop();
     closeTrail(id);

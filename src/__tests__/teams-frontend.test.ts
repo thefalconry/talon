@@ -276,6 +276,11 @@ describe("teams formatting", () => {
       expect(stripHtml("<p>&amp; &lt; &gt;</p>")).toBe("& < >");
     });
 
+    it("leaves no tag behind when tags are nested into each other", () => {
+      const result = stripHtml("<scr<script>ipt>alert(1)</script>");
+      expect(result).toBe("ipt>alert(1)");
+    });
+
     it("handles Teams-style HTML with mentions", () => {
       const html = '<p><at id="0">User Name</at> hello there</p>';
       const result = stripHtml(html);
@@ -498,55 +503,6 @@ describe("teams formatting — default token type", () => {
     ).content as Record<string, unknown>;
     const body = content.body as Array<Record<string, unknown>>;
     expect(body.length).toBeGreaterThan(0);
-  });
-
-  it("stripHtml falls back to regex when cheerio throws", async () => {
-    vi.resetModules();
-    vi.doMock("cheerio", () => ({
-      default: {},
-      load: vi.fn(() => {
-        throw new Error("cheerio unavailable");
-      }),
-    }));
-    vi.doMock("../util/log.js", () => ({
-      log: vi.fn(),
-      logError: vi.fn(),
-      logWarn: vi.fn(),
-      logDebug: vi.fn(),
-    }));
-
-    const { stripHtml: stripHtmlFresh } =
-      await import("../frontend/teams/formatting.js");
-    const result = stripHtmlFresh("<p>Hello <b>world</b></p>");
-    expect(result).toBe("Hello world");
-  });
-
-  it("stripHtml fallback iterates to remove nested tag sequences", async () => {
-    vi.resetModules();
-    vi.doMock("cheerio", () => ({
-      default: {},
-      load: vi.fn(() => {
-        throw new Error("cheerio unavailable");
-      }),
-    }));
-    vi.doMock("../util/log.js", () => ({
-      log: vi.fn(),
-      logError: vi.fn(),
-      logWarn: vi.fn(),
-      logDebug: vi.fn(),
-    }));
-
-    const { stripHtml: stripHtmlFresh } =
-      await import("../frontend/teams/formatting.js");
-    // Nested sequences must not leave any surviving `<...>` tag after the
-    // fallback runs. The iterative loop is what guarantees that — with a
-    // non-iterating single pass, certain crafted inputs can reconstruct a
-    // tag after the first removal.
-    const nested = "<scr<script>ipt>alert(1)</script>";
-    const result = stripHtmlFresh(nested);
-    expect(result).not.toMatch(/<[^<>]*>/); // no complete tag remains
-    expect(result).not.toContain("<");
-    expect(result).toContain("alert(1)");
   });
 });
 

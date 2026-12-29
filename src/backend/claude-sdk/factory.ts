@@ -189,7 +189,8 @@ async function initClaudeBackend(
   const usage: UsageTelemetry = {
     getPlanUsage: () => host.planUsage(),
     bankedResets: {
-      getOffer: () => getBankedResetOffer(undefined, account.configDir),
+      getOffer: (options) =>
+        getBankedResetOffer(undefined, account.configDir, options),
       claim: (grantId, requestId) =>
         claimBankedReset(grantId, requestId, account.configDir),
     },

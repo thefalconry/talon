@@ -1,6 +1,6 @@
 {
   "name": "talon-agent",
-  "version": "5.42.1",
+  "version": "5.43.0",
   "description": "Multi-frontend AI agent with full tool access, streaming, cron jobs, and plugin system",
   "author": "The Falconry",
   "license": "Apache-2.0",
@@ -104,33 +104,32 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.321",
-    "@anthropic-ai/sdk": "^0.104.1",
+    "@anthropic-ai/sdk": "^1.20.0",
     "@brave/brave-search-mcp-server": "^2.0.75",
     "@clack/prompts": "^1.2.0",
     "@grammyjs/auto-retry": "^2.0.2",
     "@grammyjs/transformer-throttler": "^1.2.1",
     "@kilocode/sdk": "^7.2.22",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@openai/agents": "^0.22.0",
-    "@openai/codex-sdk": "^0.172.0",
+    "@openai/agents": "^0.24.0",
+    "@openai/codex-sdk": "^0.179.0",
     "@opencode-ai/sdk": "^1.17.4",
     "@playwright/mcp": "0.0.56",
     "@types/cross-spawn": "^6.0.6",
     "@types/qrcode": "^1.5.6",
     "baileys": "^7.0.0-rc14",
     "big-integer": "^1.6.52",
-    "cheerio": "^1.2.0",
     "croner": "^11.0.0",
     "cross-spawn": "^7.1.2",
     "discord.js": "^14.16.3",
     "file-type": "^22.0.1",
     "grammy": "^1.45.1",
-    "link-preview-js": "^5.0.0",
     "liquidjs": "^10.27.0",
     "marked": "^18.0.0",
     "mem0ai": "^3.0.13",
     "openai": "^7.5.0",
     "p-retry": "^9.0.0",
+    "parse5": "^8.1.1",
     "picocolors": "^1.1.1",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",
@@ -159,20 +158,18 @@
     "vitest": "^5.0.0"
   },
   "overrides": {
-    "@anthropic-ai/sdk": "^0.104.1",
+    "@anthropic-ai/sdk": "^1.20.0",
     "@brave/brave-search-mcp-server": {
       "@modelcontextprotocol/sdk": "^1.32.1",
       "zod": "^4.6.6"
     },
     "ip-address": "^10.1.1",
-    "css-what": "^8.1.0",
     "fast-uri": "^3.1.2",
-    "link-preview-js": "^5.0.0",
     "mem0ai": {
       "zod": "^4.6.6"
     },
     "cross-spawn": "$cross-spawn",
-    "parse5": "^8.1.1",
+    "htmlparser2": "^12.0.0",
     "tar": "^8.1.0",
     "ws": "^8.22.3"
   }

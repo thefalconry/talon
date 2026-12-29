@@ -1,5 +1,31 @@
 # Changelog
 
+## [5.43.0](https://github.com/thefalconry/talon/compare/v5.42.3...v5.43.0) (2026-12-26)
+
+
+### Features
+
+* **claude:** spend a banked limit reset before it expires ([#1517](https://github.com/thefalconry/talon/issues/1517)) ([11a069b](https://github.com/thefalconry/talon/commit/11a069b8b97c6038e03fc936efc3aa55315f135a))
+
+
+### Bug Fixes
+
+* **deps:** drop the packages that need the vulnerable domutils ([#1518](https://github.com/thefalconry/talon/issues/1518)) ([b4e37fd](https://github.com/thefalconry/talon/commit/b4e37fd8c9aa160f8a24e854fa01f92d0cea2200))
+
+## [5.42.3](https://github.com/thefalconry/talon/compare/v5.42.2...v5.42.3) (2026-12-22)
+
+
+### Miscellaneous Chores
+
+* **deps:** refresh npm, Rust and Go dependencies ([#1494](https://github.com/thefalconry/talon/issues/1494)) ([62424be](https://github.com/thefalconry/talon/commit/62424bef38ac7dc2d88ba0be674dddd81f092ca2))
+
+## [5.42.2](https://github.com/thefalconry/talon/compare/v5.42.1...v5.42.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** move parse5 to 8.1.1 (GHSA-wp8c-jm64-5g84) ([#1493](https://github.com/thefalconry/talon/issues/1493)) ([3e483bd](https://github.com/thefalconry/talon/commit/3e483bdadf137e58811ea230d14dce0cba1a51fa))
+
 ## [5.42.1](https://github.com/thefalconry/talon/compare/v5.42.0...v5.42.1) (2026-12-14)
 
 

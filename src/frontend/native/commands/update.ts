@@ -1,12 +1,14 @@
 /**
- * `/update [dev|latest] [force]`. `dev` (the default) pulls, reinstalls,
- * runs setup and restarts a developer build in a git checkout; `latest`
- * moves any install to the newest release (core/update/latest.ts).
+ * `/update [dev|latest] [force]`. `dev` pulls, reinstalls, runs setup and
+ * restarts a developer build in a git checkout; `latest` moves any install
+ * to the newest release (core/update/latest.ts). A bare `/update` is dev on
+ * a developer checkout and latest everywhere else.
  */
 
 import { respawnSelf } from "../../../core/daemon/respawn.js";
 import { armProvisionReport } from "../../../core/plugin/provision-journal.js";
 import {
+  defaultUpdateTarget,
   parseUpdateArgs,
   updateToLatest,
 } from "../../../core/update/latest.js";
@@ -47,7 +49,10 @@ async function updateLatest(
 
 export async function updateCommand(ctx: NativeCommandContext): Promise<void> {
   const { config } = ctx.runtime;
-  const { target, force } = parseUpdateArgs(ctx.arg);
+  const { target, force } = parseUpdateArgs(
+    ctx.arg,
+    defaultUpdateTarget(config),
+  );
   if (target === "latest") return updateLatest(ctx, force);
   const repoRoot = config.devBuild ? getRepoRoot() : null;
   if (!repoRoot) {

@@ -30,6 +30,7 @@ import {
 import { appendToJournal } from "./storage/journal.js";
 import { initPulse, resetPulseTimer } from "./core/background/pulse/pulse.js";
 import { initCron, runIsolatedJob } from "./core/background/cron/scheduler.js";
+import { startResetRedeemer } from "./core/background/pulse/reset-redeemer.js";
 import { initPlanAlerts } from "./core/background/pulse/plan-alerts.js";
 import { setAdminNotifier } from "./core/frontend-runtime/admin-notify.js";
 import { askInlineChoice } from "./core/engine/inline-choice.js";
@@ -801,4 +802,5 @@ function wireAdminNotifier(
     ).sendMessage(adminChatId, text),
   );
   startAuthExpiryMonitor();
+  startResetRedeemer(config);
 }

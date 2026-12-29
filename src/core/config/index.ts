@@ -641,6 +641,12 @@ const configSchema = z.object({
    */
   planAlerts: z.boolean().default(false),
   planAlertThreshold: z.number().int().min(1).max(100).default(80),
+  /**
+   * Spend a banked Claude usage-limit reset shortly before it expires
+   * (core/background/pulse/reset-redeemer.ts). The admin is told a day ahead
+   * and again when it is used. `false` leaves every reset to /usage.
+   */
+  autoRedeemResets: z.boolean().default(true),
   /** Chat that receives plan warnings. Defaults to `adminUserId`. */
   planAlertChatId: z.string().optional(),
   /**

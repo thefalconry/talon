@@ -51,10 +51,12 @@ vi.mock("../core/update/docker.js", () => ({
   hasDockerSocket: () => hasSocket(),
   updateDockerContainer: (...a: unknown[]) => dockerUpdate(...(a as [])),
 }));
-vi.mock("../core/update/self-update.js", () => ({ getRepoRoot: () => null }));
+const repoRoot = vi.hoisted(() => vi.fn<() => string | null>(() => null));
+vi.mock("../core/update/self-update.js", () => ({ getRepoRoot: repoRoot }));
 
 import {
   detectInstall,
+  defaultUpdateTarget,
   parseUpdateArgs,
   trueNasSettings,
   updateToLatest,
@@ -114,6 +116,25 @@ describe("parseUpdateArgs", () => {
       target: "latest",
       force: true,
     });
+  });
+});
+
+describe("defaultUpdateTarget", () => {
+  it("is dev only on a developer build in a git checkout", () => {
+    repoRoot.mockReturnValue("/src/talon");
+    expect(defaultUpdateTarget({ devBuild: true })).toBe("dev");
+    expect(defaultUpdateTarget({ devBuild: false })).toBe("latest");
+    repoRoot.mockReturnValue(null);
+    expect(defaultUpdateTarget({ devBuild: true })).toBe("latest");
+  });
+
+  it("fills a bare /update but never overrides a named target", () => {
+    expect(parseUpdateArgs("", "latest").target).toBe("latest");
+    expect(parseUpdateArgs("force", "latest")).toEqual({
+      target: "latest",
+      force: true,
+    });
+    expect(parseUpdateArgs("dev", "latest").target).toBe("dev");
   });
 });
 

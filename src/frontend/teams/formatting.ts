@@ -10,9 +10,9 @@
  *   - Headings → bold TextBlock
  */
 
-import * as cheerio from "cheerio";
 import { marked } from "marked";
 import { splitMessage } from "../../native/textops.js";
+import { htmlText, parseHtml } from "../../core/tools/content/html.js";
 
 /** Max safe message length for a single Adaptive Card. */
 const MAX_CHUNK = 10_000;
@@ -239,16 +239,5 @@ export function splitTeamsMessage(text: string, maxLen = MAX_CHUNK): string[] {
  */
 export function stripHtml(html: string): string {
   if (!html || !html.includes("<")) return html;
-  try {
-    const $ = cheerio.load(html, { xml: false });
-    return $.text().trim();
-  } catch {
-    let plain = html;
-    let prev: string;
-    do {
-      prev = plain;
-      plain = plain.replace(/<[^>]*>/g, "");
-    } while (plain !== prev);
-    return plain.trim();
-  }
+  return htmlText(parseHtml(html)).trim();
 }
