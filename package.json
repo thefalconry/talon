@@ -1,6 +1,6 @@
 {
   "name": "talon-agent",
-  "version": "5.43.0",
+  "version": "5.43.2",
   "description": "Multi-frontend AI agent with full tool access, streaming, cron jobs, and plugin system",
   "author": "The Falconry",
   "license": "Apache-2.0",
@@ -111,8 +111,8 @@
     "@grammyjs/transformer-throttler": "^1.2.1",
     "@kilocode/sdk": "^7.2.22",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@openai/agents": "^0.23.2",
-    "@openai/codex-sdk": "^0.177.1",
+    "@openai/agents": "^0.25.0",
+    "@openai/codex-sdk": "^0.179.0",
     "@opencode-ai/sdk": "^1.17.4",
     "@playwright/mcp": "0.0.56",
     "@types/cross-spawn": "^6.0.6",

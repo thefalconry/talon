@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("../util/log.js", () => ({
   log: vi.fn(),
@@ -13,11 +13,12 @@ const h = vi.hoisted(() => ({
   chatFree: vi.fn(
     async (_body: unknown) => ({ ok: true, marker: "chat-free" }) as unknown,
   ),
+  shared: vi.fn(async (..._args: unknown[]) => null as unknown),
   isChatFree: new Set<string>(["list_devices"]),
 }));
 
 vi.mock("../core/engine/gateway-actions/index.js", () => ({
-  handleSharedAction: vi.fn(async () => null),
+  handleSharedAction: h.shared,
   handleAgentContextAction: (b: unknown, id: string) => h.agent(b, id),
   handleChatFreeAction: (b: unknown) => h.chatFree(b),
   isChatFreeAction: (a: string) => h.isChatFree.has(a),
@@ -46,6 +47,63 @@ describe("agent context reaching chat-free actions", () => {
         handleAction: (b: Record<string, unknown>) => Promise<unknown>;
       }
     ).handleAction({ action: "send_message", _chatId: "agent:abc" });
-    expect(r).toEqual({ ok: false, error: "No active chat context" });
+    expect(r).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^No active chat context: .*chat_id/),
+    });
+    expect(h.shared).not.toHaveBeenCalled();
+  });
+});
+
+describe("background runs calling chat-optional actions", () => {
+  const act = (body: Record<string, unknown>): Promise<unknown> =>
+    (
+      new Gateway() as unknown as {
+        handleAction: (b: Record<string, unknown>) => Promise<unknown>;
+      }
+    ).handleAction(body);
+
+  beforeEach(() => {
+    h.shared.mockReset();
+    h.shared.mockResolvedValue({ ok: true, text: "ran" });
+  });
+
+  it.each(["heartbeat", "agent:abc"])(
+    "runs the shell for %s without a chat",
+    async (label) => {
+      const body = { action: "native_bash", command: "id", _chatId: label };
+      expect(await act(body)).toMatchObject({ ok: true, text: "ran" });
+      expect(h.shared.mock.calls[0]?.[1]).toBe(0);
+      expect(h.shared.mock.calls[0]?.[3]).toBe(label);
+    },
+  );
+
+  it.each(["", "dream", "12345", "teams_chat_x"])(
+    "refuses the shell for a caller that is not a background run (%j)",
+    async (label) => {
+      const body = { action: "native_bash", command: "id", _chatId: label };
+      expect(await act(body)).toEqual({
+        ok: false,
+        error: "No active chat context",
+      });
+      expect(h.shared).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["recall", "read_history", "trigger_list", "teleport"])(
+    "still makes %s name its chat",
+    async (action) => {
+      expect(await act({ action, _chatId: "heartbeat" })).toMatchObject({
+        ok: false,
+      });
+      expect(h.shared).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reports a handler that throws instead of rejecting", async () => {
+    h.shared.mockRejectedValue(new Error("boom"));
+    expect(
+      await act({ action: "plan_usage", _chatId: "heartbeat" }),
+    ).toMatchObject({ ok: false, error: "plan_usage: boom" });
   });
 });

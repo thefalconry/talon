@@ -38,7 +38,7 @@
  *     adapter should leak its native names through.
  */
 
-import type { ReasoningEffortLevel } from "../types.js";
+import type { ReasoningEffortLevel } from "../../types/effort.js";
 import type { TalonError } from "../errors.js";
 
 /**

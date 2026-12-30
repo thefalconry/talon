@@ -249,6 +249,17 @@ describe("auth guard", () => {
     expect(loggedText()).toMatch(/event=global_cooldown_end/);
   });
 
+  it("logs a stale token's first failure and its lockout, not every try", () => {
+    const { guard } = guardAt({ lockoutMaxFailures: 5 });
+    for (let i = 0; i < 5; i++) guard.check("10.4.0.1", "bad", "old-phone");
+    const lines = vi.mocked(logWarn).mock.calls.map((c) => String(c[1]));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/event=failure addr=10\.4\.0\.1 .*failures=1 /);
+    expect(lines[1]).toMatch(
+      /event=lockout addr=10\.4\.0\.1 .*failures=5 credential=old-phone /,
+    );
+  });
+
   it("backs off per credential id across addresses", () => {
     const { guard } = guardAt();
     const cred = "device-one";

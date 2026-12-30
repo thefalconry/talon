@@ -95,6 +95,15 @@ export interface TaskHandle {
   fail(error: unknown, usage?: TaskUsage): void;
 }
 
+/** What stopping a chat ended: its running turn, and what waited behind it. */
+export type ChatStopOutcome = {
+  readonly running: boolean;
+  /** Queued turns a person's message had asked for. */
+  readonly messages: number;
+  /** Queued turns nobody typed: triggers, cron, agent reports. */
+  readonly automatic: number;
+};
+
 /** Result of `TaskTable.kill`. */
 export type KillOutcome =
   | { readonly ok: true }

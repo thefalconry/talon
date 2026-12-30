@@ -213,6 +213,14 @@ describe("parseKimiUsage", () => {
     expect(parseKimiUsage(envelope({ kind: "ok" }))).toEqual({});
   });
 
+  it("tells an account with no quota from an answer it can't read", () => {
+    const none = envelope({
+      kind: "ok",
+      quota: { usages: {}, extraUsage: null },
+    });
+    expect(parseKimiUsage(none)).toEqual({ noQuota: true });
+  });
+
   it("reports a rejected login as an auth failure", () => {
     const read = parseKimiUsage(
       envelope({

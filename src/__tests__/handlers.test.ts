@@ -584,6 +584,16 @@ const mockConfig = {
   workspace: "/tmp/test-workspace",
 } as any;
 
+// The handlers debounce for 500 ms and stream drafts on timers. Run every test
+// on fake ones and step through the wait, instead of sleeping 0.7 to 2 s each.
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("handleTextMessage — integration via mock Context", () => {
   it("silently returns when ctx.message is missing", async () => {
     await handleTextMessage({ chat: { id: 1 } } as any, mockBot, mockConfig);
@@ -654,7 +664,7 @@ describe("handleTextMessage — integration via mock Context", () => {
     await handleTextMessage(ctx, mockBot, mockConfig);
 
     // Wait for real 500ms debounce plus buffer for async processing
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     expect(executeMock).toHaveBeenCalled();
   }, 3000);
@@ -687,7 +697,7 @@ describe("handleTextMessage — integration via mock Context", () => {
       mockConfig,
     );
 
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const newCalls = executeMock.mock.calls.slice(before).filter((c) => {
       const arg = c[0] as { chatId: string };
@@ -759,7 +769,7 @@ describe("handlePhotoMessage — downloads and enqueues photo", () => {
 
     const before = executeMock.mock.calls.length;
     await handlePhotoMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls.slice(before).filter((c) => {
       const arg = c[0] as { chatId: string };
@@ -963,7 +973,7 @@ describe("rate limiting — isUserRateLimited via handleTextMessage", () => {
     await handleTextMessage(makeCtx(15), mockBot, mockConfig);
 
     // Wait to confirm no debounce fires for the 16th chat
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     // The 16th message's chatId never appeared in the queue, so execute won't be called for it
     const rateLimitedCalls = executeMock.mock.calls.filter((c) => {
       const arg = c[0] as { chatId: string };
@@ -1003,7 +1013,7 @@ describe("handleStickerMessage — enqueues sticker prompt", () => {
 
     const before = executeMock.mock.calls.length;
     await handleStickerMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls.slice(before).filter((c) => {
       const arg = c[0] as { chatId: string };
@@ -1057,7 +1067,7 @@ describe("handleStickerMessage — enqueues sticker prompt", () => {
 
     const before = executeMock.mock.calls.length;
     await handleStickerMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1116,7 +1126,7 @@ describe("handleVoiceMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleVoiceMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1175,7 +1185,7 @@ describe("handleAudioMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleAudioMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1207,7 +1217,7 @@ describe("handleAudioMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleAudioMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1267,7 +1277,7 @@ describe("handleVideoNoteMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleVideoNoteMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1327,7 +1337,7 @@ describe("handleDocumentMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleDocumentMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1388,7 +1398,7 @@ describe("handleVideoMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleVideoMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1426,7 +1436,7 @@ describe("handleTextMessage — group message with @mention", () => {
 
     const before = executeMock.mock.calls.length;
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -1491,7 +1501,7 @@ describe("flushQueue — retryable error path", () => {
 
     const sendMsgCalls = mockBot.api.sendMessage.mock.calls.length;
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // Should have sent an error message after retry failure
     expect(mockBot.api.sendMessage.mock.calls.length).toBeGreaterThan(
@@ -1521,7 +1531,7 @@ describe("flushQueue — user-stopped turn", () => {
 
     const sendMsgCalls = mockBot.api.sendMessage.mock.calls.length;
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // No retry, no error message — the /stop ack already covered it.
     expect(mockBot.api.sendMessage.mock.calls.length).toBe(sendMsgCalls);
@@ -1569,7 +1579,7 @@ describe("flushQueue — retryable error, successful retry (line 403 return)", (
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // Retry succeeded — no error message should have been sent
     const sendMsgCountAfter = (
@@ -1607,7 +1617,7 @@ describe("flushQueue — group error logs 'group' chatType (line 378 TRUE branch
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // logError should include "group" in the message (not "DM")
     const logCalls = (logError as ReturnType<typeof vi.fn>).mock.calls;
@@ -1696,7 +1706,7 @@ describe("handleTextMessage — senderUsername truthy covers trackDmUser usernam
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // appendDailyLog should have been called with the @username tag
     const allCalls = (appendDailyLog as ReturnType<typeof vi.fn>).mock.calls;
@@ -1729,7 +1739,7 @@ describe("handleTextMessage — text=undefined uses empty string (line 725 FALSE
 
     const before = executeMock.mock.calls.length;
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
     // Should have processed the message (empty prompt is fine)
     expect(executeMock.mock.calls.length).toBeGreaterThan(before);
   }, 3000);
@@ -1770,7 +1780,7 @@ describe("sendHtml — non-Error thrown in fallback path (line 445 FALSE branch)
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // logWarn should be called with String(err) (non-Error path)
     const warnCalls = (logWarn as ReturnType<typeof vi.fn>).mock.calls;
@@ -1918,7 +1928,7 @@ describe("handleAnimationMessage — downloads and enqueues", () => {
 
     const before = executeMock.mock.calls.length;
     await handleAnimationMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -2020,7 +2030,7 @@ describe("processAndReply — onToolUse callback triggers appendDailyLogResponse
       } as any;
 
       await handleTextMessage(ctx, mockBot, mockConfig);
-      await new Promise((r) => setTimeout(r, 700));
+      await vi.advanceTimersByTimeAsync(700);
 
       const newCalls = mockedFn.mock.calls.slice(before);
       if (c.shouldCapture) {
@@ -2074,7 +2084,7 @@ describe("createStreamCallbacks — onTextBlock delivers native Rich Markdown", 
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     expect(sendMsgCount()).toBeGreaterThan(before);
   }, 3000);
@@ -2118,7 +2128,7 @@ describe("createStreamCallbacks — onTextBlock delivers native Rich Markdown", 
       ...mockConfig,
       backend: "opencode",
     });
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     expect(sendMsgCount() - before).toBe(1);
   }, 3000);
@@ -2168,7 +2178,7 @@ describe("sendHtml — falls back to plain text on HTML send failure", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // Second call should be plain text (HTML stripped)
     expect(mockBot.api.sendMessage).toHaveBeenCalledTimes(2);
@@ -2224,7 +2234,7 @@ describe("sendHtml — falls back to plain text on HTML send failure", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     expect(mockBot.api.sendMessage).toHaveBeenCalledTimes(2);
     const plain = (mockBot.api.sendMessage as ReturnType<typeof vi.fn>).mock
@@ -2276,7 +2286,7 @@ describe("createStreamCallbacks — onStreamDelta streaming path", () => {
 
     await handleTextMessage(ctx, mockBot, mockConfig);
     // Wait for debounce (500ms) + executeMock sleep (1100ms) + buffer
-    await new Promise((r) => setTimeout(r, 2000));
+    await vi.advanceTimersByTimeAsync(2000);
 
     expect(mockBot.api.sendMessageDraft).toHaveBeenCalled();
   }, 5000);
@@ -2316,7 +2326,7 @@ describe("createStreamCallbacks — onStreamDelta streaming path", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 2000));
+    await vi.advanceTimersByTimeAsync(2000);
 
     const calls = (mockBot.api.sendMessageDraft as ReturnType<typeof vi.fn>)
       .mock.calls;
@@ -2368,7 +2378,7 @@ describe("createStreamCallbacks — onStreamDelta streaming path", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 2000));
+    await vi.advanceTimersByTimeAsync(2000);
 
     // Either draftsSupported was already true (from prior test) and no warn is logged,
     // OR it was null and now the warn is logged — both are valid code paths.
@@ -2413,7 +2423,7 @@ describe("createStreamCallbacks — onStreamDelta streaming path", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // sendMessageDraft should NOT have been called since state.started was false
     expect(mockBot.api.sendMessageDraft).not.toHaveBeenCalled();
@@ -2454,7 +2464,7 @@ describe("createStreamCallbacks — onStreamDelta streaming path", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 2000));
+    await vi.advanceTimersByTimeAsync(2000);
 
     // sendMessageDraft should NOT have been called — delta < 40
     expect(mockBot.api.sendMessageDraft).not.toHaveBeenCalled();
@@ -2516,7 +2526,7 @@ describe("downloadReplyPhoto — success and error paths", () => {
 
     const before = executeMock.mock.calls.length;
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -2566,7 +2576,7 @@ describe("downloadReplyPhoto — success and error paths", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const photoWarn = (logWarn as ReturnType<typeof vi.fn>).mock.calls.find(
       (c: unknown[]) => String(c[1]).includes("reply photo"),
@@ -2615,7 +2625,7 @@ describe("downloadReplyPhoto — success and error paths", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const photoWarn = (logWarn as ReturnType<typeof vi.fn>).mock.calls.find(
       (c: unknown[]) =>
@@ -2679,7 +2689,7 @@ describe("downloadTelegramFile — PNG/GIF/WebP image magic bytes", () => {
 
     const before = executeMock.mock.calls.length;
     await handleDocumentMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -2722,7 +2732,7 @@ describe("downloadTelegramFile — PNG/GIF/WebP image magic bytes", () => {
 
     const before = executeMock.mock.calls.length;
     await handleDocumentMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -2770,7 +2780,7 @@ describe("downloadTelegramFile — PNG/GIF/WebP image magic bytes", () => {
 
     const before = executeMock.mock.calls.length;
     await handleDocumentMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -2842,7 +2852,7 @@ describe("enqueueMessage — queue overflow drops 21st message (L311 TRUE branch
     for (let i = 0; i < 21; i++) {
       await handleTextMessage(makeCtx(i), mockBot, mockConfig);
     }
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls.filter(
       (c) => (c[0] as { chatId: string }).chatId === String(chatId),
@@ -2887,7 +2897,7 @@ describe("handleStickerMessage — video sticker branch (L835 TRUE)", () => {
 
     const before = executeMock.mock.calls.length;
     await handleStickerMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const calls = executeMock.mock.calls
       .slice(before)
@@ -2925,7 +2935,7 @@ describe("processAndReply — group message without senderId", () => {
 
     const before = executeMock.mock.calls.length;
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     // Message was still processed, and the prompt is passed through verbatim.
     const calls = executeMock.mock.calls
@@ -2971,7 +2981,7 @@ describe("processAndReply — fallback text no longer suppressed", () => {
     } as any;
 
     await handleTextMessage(ctx, mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const logCalls = (log as ReturnType<typeof vi.fn>).mock.calls;
     const suppressedLog = logCalls.find((c: unknown[]) =>
@@ -3015,7 +3025,7 @@ describe("flushQueue — setMessageReaction clear fails (L344 warn paths)", () =
 
     await handleTextMessage(makeCtx(3001, 9901000), mockBot, mockConfig);
     await handleTextMessage(makeCtx(3002, 9901001), mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const reactionWarn = (logWarn as ReturnType<typeof vi.fn>).mock.calls.find(
       (c: unknown[]) => String(c[1]).includes("Failed to clear reaction"),
@@ -3053,7 +3063,7 @@ describe("flushQueue — setMessageReaction clear fails (L344 warn paths)", () =
 
     await handleTextMessage(makeCtx(3003, 9901002), mockBot, mockConfig);
     await handleTextMessage(makeCtx(3004, 9901003), mockBot, mockConfig);
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
 
     const reactionWarn = (logWarn as ReturnType<typeof vi.fn>).mock.calls.find(
       (c: unknown[]) =>

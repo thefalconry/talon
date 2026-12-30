@@ -25,7 +25,11 @@ import {
   isChatFreeAction,
 } from "./gateway-actions/index.js";
 import { attachInboxNotice } from "./gateway-actions/agents/inbox-notice.js";
-import { AGENT_CONTEXT_PREFIX } from "../agents/context.js";
+import {
+  AGENT_CONTEXT_PREFIX,
+  isBackgroundToolContext,
+} from "../agents/context.js";
+import { isChatOptionalAction } from "./chat-optional.js";
 import { registerCrossSendTarget } from "./gateway-actions/cross-send.js";
 import { getHubSessionCount } from "../mcp-hub/index.js";
 import {
@@ -342,6 +346,30 @@ export class Gateway {
   }
 
   /**
+   * Run a chat-optional action (shell, files, usage…) for a background run
+   * that named no chat, or `null` when it isn't one. `0` is the "no chat"
+   * chatId the chat-free path uses too; the run's label is the chatKey.
+   */
+  private async dispatchChatOptional(
+    body: Record<string, unknown>,
+    rawChatId: string,
+  ): Promise<ActionResult | null> {
+    const action = typeof body.action === "string" ? body.action : "";
+    if (!isBackgroundToolContext(rawChatId) || !isChatOptionalAction(action))
+      return null;
+    const t0 = Date.now();
+    try {
+      const result = await handleSharedAction(body, 0, this.backend, rawChatId);
+      logDebug("gateway", `${action} ${rawChatId} ${Date.now() - t0}ms`);
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logError("gateway", `${action} (${rawChatId}) failed: ${msg}`);
+      return { ok: false, error: `${action}: ${msg}` };
+    }
+  }
+
+  /**
    * Run one bridge action inside the log scope of the turn that issued it
    * (the MCP subprocess reaches us over HTTP, a fresh async root), so the
    * action's own lines carry `turn=<id>`, and close it with one
@@ -407,9 +435,13 @@ export class Gateway {
       chatId = this.findContextByStringId(rawChatId);
     }
     if (chatId === null) {
+      const optional = await this.dispatchChatOptional(body, rawChatId);
+      if (optional) return optional;
       const errResult: ActionResult = {
         ok: false,
-        error: "No active chat context",
+        error: isBackgroundToolContext(rawChatId)
+          ? "No active chat context: this run has no chat of its own. Pass chat_id with the chat to act on."
+          : "No active chat context",
       };
       return rawChatId.startsWith(AGENT_CONTEXT_PREFIX)
         ? attachInboxNotice(errResult, rawChatId)

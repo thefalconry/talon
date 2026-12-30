@@ -70,21 +70,36 @@ function heartbeatAbortGraceMs(): number {
   );
 }
 
+/** Share of the budget after which the agent is told to start no new work. */
+const WRAP_UP_FRACTION = 0.7;
+
+/** `HH:MM:SS`, matching what `date -u +%T` prints for the agent. */
+function utcClock(ms: number): string {
+  return new Date(ms).toISOString().slice(11, 19);
+}
+
 /**
  * Build the heartbeat agent system prompt from the package-owned template
  * `prompts/system/heartbeat-agent.md`. Names each `${frontend}-tools` MCP
  * server it actually has access to. Terminal-only deployments get a minimal
  * prompt (the `outbound` block is omitted); the `mempalace` block renders only
- * when the plugin is registered. Exported for tests.
+ * when the plugin is registered. It also states the run's hard stop as clock
+ * times: the agent has no other way to know when it will be cut off.
+ * Exported for tests.
  */
-export function buildHeartbeatSystemPrompt(): string {
+export function buildHeartbeatSystemPrompt(now = Date.now()): string {
   const frontends = hb.config?.frontends ?? [];
+  const budgetMs = heartbeatTimeoutMs();
   // trim: omitted {{#if}} blocks leave their tag lines' newlines behind.
   return loadSystemTemplate("heartbeat-agent", {
     mempalace: hb.config?.mempalace ? "yes" : undefined,
     outbound: frontends.length > 0 ? "yes" : undefined,
     toolList: frontends.map((f) => `\`${f}-tools\``).join(", "),
     exampleFrontend: frontends[0],
+    budgetMinutes: String(Math.max(1, Math.round(budgetMs / 60_000))),
+    startedAt: utcClock(now),
+    wrapUpAt: utcClock(now + budgetMs * WRAP_UP_FRACTION),
+    stopAt: utcClock(now + budgetMs),
   }).trim();
 }
 

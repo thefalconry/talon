@@ -1,5 +1,48 @@
 # Changelog
 
+## [5.43.2](https://github.com/thefalconry/talon/compare/v5.43.1...v5.43.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **background:** run chat-free tools without a chat and tell the heartbeat when it stops ([#1529](https://github.com/thefalconry/talon/issues/1529)) ([170a6d8](https://github.com/thefalconry/talon/commit/170a6d8e187d90c7dcab0c480f89c9f47dcdb2aa))
+* **backup:** alert when a remote target stops taking uploads ([#1528](https://github.com/thefalconry/talon/issues/1528)) ([c937dcf](https://github.com/thefalconry/talon/commit/c937dcf8506bdb5c7c84d8e661312c7213dd782a))
+* **logs:** stop repeating bad-token and no-quota warnings ([#1530](https://github.com/thefalconry/talon/issues/1530)) ([e869fb7](https://github.com/thefalconry/talon/commit/e869fb7ddea07723a561d273393f0a945b077e64))
+* **mempalace:** repair installs that can't store memories ([#1500](https://github.com/thefalconry/talon/issues/1500)) ([e16bd8f](https://github.com/thefalconry/talon/commit/e16bd8f9db2af6cbf542f83805f437745eace30f))
+
+## [5.43.1](https://github.com/thefalconry/talon/compare/v5.43.0...v5.43.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **backup:** say when a restored snapshot holds no session transcripts ([#1513](https://github.com/thefalconry/talon/issues/1513)) ([6adf29e](https://github.com/thefalconry/talon/commit/6adf29e422fbaa5a48f81f829c0d8503c24c2eb4))
+* **commands:** /stop also clears what is queued behind the running turn ([#1506](https://github.com/thefalconry/talon/issues/1506)) ([db66d81](https://github.com/thefalconry/talon/commit/db66d813e0dbd430a64b1d370de9e6f5f49f2615))
+* **playwright:** launch the Chromium that Talon downloads ([#1522](https://github.com/thefalconry/talon/issues/1522)) ([fce6d3a](https://github.com/thefalconry/talon/commit/fce6d3a9c7198b357f0e9752262b5a471c4596d8))
+* **update:** open a new Docker connection for each request ([#1521](https://github.com/thefalconry/talon/issues/1521)) ([4a5d3ef](https://github.com/thefalconry/talon/commit/4a5d3ef772ff43357070a47af85b04c13f02f0ca))
+
+
+### Miscellaneous Chores
+
+* **deps:** Bump googleapis/release-please-action from 5.0.3 to 5.0.4 ([#1508](https://github.com/thefalconry/talon/issues/1508)) ([e302147](https://github.com/thefalconry/talon/commit/e30214770af9404efe5218aecead4e714b4bed4d))
+* **deps:** Bump the production-dependencies group across 1 directory with 11 updates ([#1520](https://github.com/thefalconry/talon/issues/1520)) ([d558aa2](https://github.com/thefalconry/talon/commit/d558aa299111fb226dbb148e6960e093dd5a505e))
+
+
+### Code Refactoring
+
+* **agent-runtime:** import the effort type from its own module ([#1523](https://github.com/thefalconry/talon/issues/1523)) ([40ac3ed](https://github.com/thefalconry/talon/commit/40ac3ed4ccdb48add44b8b2746f78319a08baf1a))
+
+
+### Tests
+
+* step through timers in the five slowest unit test files ([#1498](https://github.com/thefalconry/talon/issues/1498)) ([a260b24](https://github.com/thefalconry/talon/commit/a260b247e71aa08c3c1067610d1804ca4789c8d1))
+
+
+### Continuous Integration
+
+* fix the repeat failures on main and keep them from coming back ([#1497](https://github.com/thefalconry/talon/issues/1497)) ([ee147b5](https://github.com/thefalconry/talon/commit/ee147b58fc3ee2a59f6388a4ba4aef17df7cc85f))
+* hold cross-spawn on 7 in Dependabot ([#1511](https://github.com/thefalconry/talon/issues/1511)) ([b2351ca](https://github.com/thefalconry/talon/commit/b2351ca8602d7d7fd913f5dc77fca45de793e358))
+* pick tests for release PRs instead of running them all ([#1499](https://github.com/thefalconry/talon/issues/1499)) ([205b28c](https://github.com/thefalconry/talon/commit/205b28cd4a6179417dabd5a335dda9ca75b71674))
+
 ## [5.43.0](https://github.com/thefalconry/talon/compare/v5.42.3...v5.43.0) (2026-12-26)
 
 
