@@ -4,12 +4,16 @@ name: Rerun jobs that got no runner
 # hit macOS jobs in 6 of the 8 nightly CI runs from 14 to 21 December 2026 and
 # left each run red with nothing of ours having failed there. When such jobs
 # are the ONLY thing wrong with a run on main, start them again, twice at most.
+# A release's Headless Node run counts too: its macOS signing job is what
+# attaches the talon-node binaries, and v5.43.1 and v5.43.2 went out without
+# any because it got no runner.
 # A run with any real failure is left alone (.github/scripts/failed-jobs.mjs).
 on:
   workflow_run:
-    workflows: [CI, Native Provisioning]
+    workflows: [CI, Native Provisioning, Headless Node]
     types: [completed]
-    branches: [main]
+    # No `branches` filter: a release run's head branch is its tag. The job's
+    # `if` picks the runs instead.
 
 concurrency:
   group: rerun-no-runner-${{ github.event.workflow_run.id }}
@@ -23,7 +27,11 @@ permissions:
 jobs:
   rerun:
     name: Rerun
-    if: github.event.workflow_run.conclusion != 'success'
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      (github.event.workflow_run.head_branch == 'main' ||
+      github.event.workflow_run.event == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -41,9 +49,12 @@ jobs:
             core.info(`attempt ${run.run_attempt}; real failures: ${names(jobs.failed)}; no runner: ${names(jobs.noRunner)}`);
             if (!shouldRerun(jobs, run.run_attempt)) return;
 
-            // A newer run on main already covers more than a rerun would.
+            // A newer run on main already covers more than a rerun would. A
+            // release is looked up by its own tag: a later release doesn't
+            // give this one its binaries.
             const { data } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: run.workflow_id, branch: "main", per_page: 1,
+              owner, repo, workflow_id: run.workflow_id, branch: run.head_branch,
+              event: run.event === "release" ? "release" : undefined, per_page: 1,
             });
             if (data.workflow_runs[0]?.id !== run.id) {
               core.info("a newer run exists; not rerunning this one");
