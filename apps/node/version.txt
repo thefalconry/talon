@@ -1,1 +1,1 @@
-5.43.3 # x-release-please-version
+5.43.4 # x-release-please-version
