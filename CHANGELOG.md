@@ -1,5 +1,17 @@
 # Changelog
 
+## [5.43.3](https://github.com/thefalconry/talon/compare/v5.43.2...v5.43.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update ws to 8.23.4 for two security advisories ([#1536](https://github.com/thefalconry/talon/issues/1536)) ([ef0bc2a](https://github.com/thefalconry/talon/commit/ef0bc2a325e79ff7d4cbc86cb6b52bae6e084dcc))
+
+
+### Continuous Integration
+
+* rerun a release's node build when it got no macOS runner ([#1532](https://github.com/thefalconry/talon/issues/1532)) ([61439d0](https://github.com/thefalconry/talon/commit/61439d025b8887e977917dde7cd10b17345f697d))
+
 ## [5.43.2](https://github.com/thefalconry/talon/compare/v5.43.1...v5.43.2) (2026-12-29)
 
 
