@@ -48,15 +48,31 @@ import {
   githubMcpImageRef,
 } from "../../plugins/github/provision.js";
 
-// A browser or Python child can still be flushing files into `home` when the
-// test ends (crashpad, __pycache__), and macOS/Windows then fail the delete
-// with ENOTEMPTY/EBUSY. Retry briefly instead of failing a green run.
-const RM_HOME = {
-  recursive: true,
-  force: true,
-  maxRetries: 10,
-  retryDelay: 200,
-} as const;
+const CLEANUP_MS = 30_000;
+
+/**
+ * Delete a test's temp home. A browser or Python child can still hold files
+ * in it when the test ends (crashpad, __pycache__), and macOS/Windows then
+ * refuse the delete with ENOTEMPTY/EBUSY/EPERM. Retried here rather than with
+ * rmSync's maxRetries, because under bun on Windows the delete still failed
+ * with EPERM with that set. What is left after that is only a temp folder, so
+ * it is reported and does not fail a run whose checks all passed.
+ */
+async function removeHome(home: string): Promise<void> {
+  const deadline = Date.now() + CLEANUP_MS;
+  for (;;) {
+    try {
+      rmSync(home, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() >= deadline) {
+        console.warn(`left ${home} behind: ${String(err)}`);
+        return;
+      }
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  }
+}
 
 const REAL = process.env.TALON_PROVISION_REAL === "1";
 const REAL_PLAYWRIGHT = process.env.TALON_PROVISION_REAL_PLAYWRIGHT === "1";
@@ -240,7 +256,7 @@ describe.skipIf(!REAL)("mempalace real provisioning", () => {
         `installed mempalace ${target}`,
       );
 
-      rmSync(home, RM_HOME);
+      await removeHome(home);
     },
   );
 
@@ -301,7 +317,7 @@ describe.skipIf(!REAL)("mempalace real provisioning", () => {
       );
       expect(settled.actions.join(" ")).toContain("wing-name migration");
 
-      rmSync(home, RM_HOME);
+      await removeHome(home);
     },
   );
 });
@@ -359,7 +375,7 @@ describe.skipIf(!REAL_PLAYWRIGHT)("playwright real provisioning", () => {
         },
       );
 
-      rmSync(home, RM_HOME);
+      await removeHome(home);
     },
   );
 });
@@ -408,7 +424,7 @@ describe.skipIf(!REAL_DOCKER)("github mcp real provisioning", () => {
         SESSION,
       );
 
-      rmSync(home, RM_HOME);
+      await removeHome(home);
     },
   );
 });
