@@ -5,9 +5,10 @@
  * and folds the result back through the shared post-stream phases.
  */
 
-import type {
-  QueryParams,
-  QueryResult,
+import {
+  repromptParams,
+  type QueryParams,
+  type QueryResult,
 } from "../../runtime/turn/handler-types.js";
 import {
   getSession,
@@ -133,7 +134,7 @@ async function deliverTurn(
     );
     return {
       retry: await handleMessage(
-        { ...params, text: buildDeliveryFailureReminder(err) },
+        repromptParams(params, buildDeliveryFailureReminder(err)),
         true,
       ),
     };
@@ -169,6 +170,8 @@ function buildTurnInput(inputs: {
     senderHandle: params.senderHandle,
     isGroup: params.isGroup,
     messageId: params.messageId,
+    messages: params.messages,
+    scopeNotice: params.scopeNotice,
     retrievedMemory: params.retrievedMemory,
   });
   return previousTurns === 0 ? `${systemPrompt}\n\n---\n\n${prompt}` : prompt;

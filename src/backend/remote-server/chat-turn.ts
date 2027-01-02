@@ -266,6 +266,8 @@ function buildTurnPrompt(params: QueryParams): string {
     senderHandle: params.senderHandle,
     isGroup: params.isGroup,
     messageId: params.messageId,
+    messages: params.messages,
+    scopeNotice: params.scopeNotice,
     retrievedMemory: params.retrievedMemory,
   });
 }

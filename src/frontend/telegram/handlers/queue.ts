@@ -8,6 +8,11 @@
 
 import type { Bot } from "grammy";
 import type { TalonConfig } from "../../../core/config/index.js";
+import type { TurnInputMessage } from "../../../core/types.js";
+import {
+  resolveTurnScope,
+  type ToolScope,
+} from "../../../core/mcp-hub/guest-scope.js";
 import { escapeHtml } from "../formatting.js";
 import {
   classify,
@@ -26,6 +31,7 @@ import {
 } from "../../../util/watchdog.js";
 import { log, logError, logWarn } from "../../../util/log.js";
 import { appendDailyLog } from "../../../storage/daily-log.js";
+import { isAdminInGroup } from "./access.js";
 import { processAndReply, sendHtml } from "./delivery.js";
 import {
   messageQueues,
@@ -55,27 +61,29 @@ export function enqueueMessage(
   // Tell the watchdog work has arrived — stuck detection compares this
   // against processing completions (idle chats must never look wedged).
   recordMessageReceived();
+  const stamped: QueuedMessage =
+    msg.receivedAt !== undefined ? msg : { ...msg, receivedAt: Date.now() };
   const existing = messageQueues.get(chatId);
   if (existing) {
     if (existing.messages.length >= MAX_QUEUED_PER_CHAT) return; // drop excess
-    existing.messages.push(msg);
+    existing.messages.push(stamped);
     // Show hourglass reaction on the queued message to indicate it's been seen
     bot.api
-      .setMessageReaction(numericChatId, msg.messageId, [
+      .setMessageReaction(numericChatId, stamped.messageId, [
         {
           type: "emoji",
           emoji: "⏳" as "👍" /* grammY wants union type */,
         },
       ])
       .catch(() => {});
-    existing.queuedReactionMsgIds.push(msg.messageId);
+    existing.queuedReactionMsgIds.push(stamped.messageId);
     clearTimeout(existing.timer);
     existing.timer = setTimeout(() => flushQueue(chatId), DEBOUNCE_MS);
     return;
   }
 
   const entry = {
-    messages: [msg],
+    messages: [stamped],
     timer: setTimeout(() => flushQueue(chatId), DEBOUNCE_MS),
     bot,
     config,
@@ -83,6 +91,60 @@ export function enqueueMessage(
     queuedReactionMsgIds: [] as number[],
   };
   messageQueues.set(chatId, entry);
+}
+
+/**
+ * Partition debounced messages into maximal contiguous runs of the same
+ * `ToolScope`. Enforces permission separation at the 500ms frontend debounce
+ * boundary so messages from senders with different scopes are never merged
+ * into one turn (and an operator's message is never downgraded by a guest
+ * arriving in the same debounce window).
+ */
+export function splitTelegramBatchByScope(
+  chatId: string,
+  messages: readonly QueuedMessage[],
+  operatorInChat?: boolean,
+): Array<{ scope: ToolScope; messages: QueuedMessage[] }> {
+  const runs: Array<{ scope: ToolScope; messages: QueuedMessage[] }> = [];
+  for (const msg of messages) {
+    const scope = resolveTurnScope({
+      chatId,
+      isGroup: msg.isGroup,
+      source: "message",
+      senderKeys: msg.senderId !== undefined ? [String(msg.senderId)] : [],
+      operatorInChat,
+    });
+    const tail = runs[runs.length - 1];
+    if (tail && tail.scope === scope) {
+      tail.messages.push(msg);
+    } else {
+      runs.push({ scope, messages: [msg] });
+    }
+  }
+  return runs;
+}
+
+function advanceLastHandledMessageId(chatId: string, msgId: number): void {
+  const prev = lastHandledMessageIdByChat.get(chatId);
+  if (prev === undefined || msgId > prev) {
+    lastHandledMessageIdByChat.set(chatId, msgId);
+  }
+}
+
+function toBatchTurnMessages(
+  messages: readonly QueuedMessage[],
+  groupGapContext: string,
+): TurnInputMessage[] {
+  return messages.map((m, idx) => ({
+    text:
+      idx === 0 && groupGapContext
+        ? `${groupGapContext}\n\n${m.prompt}`
+        : m.prompt,
+    senderName: m.senderName,
+    ...(m.senderUsername ? { senderHandle: m.senderUsername } : {}),
+    messageId: m.messageId,
+    ...(m.receivedAt !== undefined ? { receivedAt: m.receivedAt } : {}),
+  }));
 }
 
 async function flushQueue(chatId: string): Promise<void> {
@@ -107,6 +169,49 @@ async function flushQueue(chatId: string): Promise<void> {
       logWarn("bot", `Failed to clear reaction on msg ${msgId}: ${detail}`);
     });
   }
+
+  const isGroup = messages[0]?.isGroup ?? false;
+  const operatorInChat =
+    isGroup && config.guestDmScope?.operatorGroups
+      ? await isAdminInGroup(bot, numericChatId)
+      : undefined;
+  const runs = splitTelegramBatchByScope(chatId, messages, operatorInChat);
+
+  // Kick off every scope-separated run in arrival order so each enters the
+  // Weaver's FIFO immediately (visible to `/stop` as queued).
+  await Promise.all(
+    runs.map((run) =>
+      flushScopeRun({
+        bot,
+        config,
+        chatId,
+        numericChatId,
+        messages: run.messages,
+        scope: run.scope,
+        operatorInChat,
+      }),
+    ),
+  );
+}
+
+async function flushScopeRun(inputs: {
+  bot: Bot;
+  config: TalonConfig;
+  chatId: string;
+  numericChatId: number;
+  messages: QueuedMessage[];
+  scope: ToolScope;
+  operatorInChat?: boolean;
+}): Promise<void> {
+  const {
+    bot,
+    config,
+    chatId,
+    numericChatId,
+    messages,
+    scope,
+    operatorInChat,
+  } = inputs;
 
   // Use last message's metadata for reply context
   const first = messages[0];
@@ -133,6 +238,17 @@ async function flushQueue(chatId: string): Promise<void> {
   };
   appendDailyLog(last.senderName, promptWithContext, chatContext);
 
+  const senderKeys =
+    scope === "operator"
+      ? first.senderId !== undefined
+        ? [String(first.senderId)]
+        : []
+      : batchSenderKeys(messages);
+  const turnMessages =
+    messages.length > 1
+      ? toBatchTurnMessages(messages, groupGapContext)
+      : undefined;
+
   const runTurn = () =>
     processAndReply({
       bot,
@@ -146,14 +262,17 @@ async function flushQueue(chatId: string): Promise<void> {
       isGroup: last.isGroup,
       senderUsername: last.senderUsername,
       senderId: last.senderId,
-      senderKeys: batchSenderKeys(messages),
+      senderKeys,
+      messages: turnMessages,
+      receivedAt: last.receivedAt,
+      operatorInChat,
       chatTitle: last.chatTitle,
     });
 
   const startedAt = Date.now();
   try {
     await runTurn();
-    lastHandledMessageIdByChat.set(chatId, last.messageId);
+    advanceLastHandledMessageId(chatId, last.messageId);
     recordMessageProcessed();
   } catch (err) {
     const classified = classify(err);
@@ -162,7 +281,7 @@ async function flushQueue(chatId: string): Promise<void> {
     // would just contradict that with noise.
     if (classified.reason === "stopped") {
       log("bot", `[${chatId}] turn stopped by user`);
-      lastHandledMessageIdByChat.set(chatId, last.messageId);
+      advanceLastHandledMessageId(chatId, last.messageId);
       recordMessageSettled();
       return;
     }
@@ -196,7 +315,7 @@ async function flushQueue(chatId: string): Promise<void> {
       try {
         await new Promise((r) => setTimeout(r, delayMs));
         await runTurn();
-        lastHandledMessageIdByChat.set(chatId, last.messageId);
+        advanceLastHandledMessageId(chatId, last.messageId);
         recordMessageProcessed();
         return;
       } catch (retryErr) {

@@ -6,6 +6,7 @@
 
 import type { TextBasedChannel } from "discord.js";
 import type { TalonConfig } from "../../../core/config/index.js";
+import type { TurnInputMessage } from "../../../core/types.js";
 import { execute } from "../../../core/engine/dispatcher.js";
 import { toolInputToRecord } from "../../../core/agent-runtime/events.js";
 import { appendDailyLogResponse } from "../../../storage/daily-log.js";
@@ -27,6 +28,12 @@ export type ProcessAndReplyParams = {
   senderId: string;
   /** False when the batch mixes senders — the turn is then guest-scoped. */
   singleSender?: boolean;
+  /** Explicit sender keys (overrides `singleSender` when set by scope-split queue). */
+  senderKeys?: readonly string[];
+  /** Individual messages when the debounce batch grouped 2+ same-scope items. */
+  messages?: readonly TurnInputMessage[];
+  /** Arrival timestamp of the message (epoch ms). */
+  receivedAt?: number;
   channel: TextBasedChannel;
   chatTitle?: string;
 };
@@ -55,12 +62,16 @@ export async function processAndReply(p: ProcessAndReplyParams): Promise<void> {
     prompt: p.prompt,
     senderName: p.senderName,
     senderHandle: p.senderUsername,
-    senderKeys: p.singleSender === false ? [] : [`discord:${p.senderId}`],
+    senderKeys:
+      p.senderKeys ??
+      (p.singleSender === false ? [] : [`discord:${p.senderId}`]),
     isGroup: p.isGroup,
     // Use the real Discord snowflake string, not the hashed numeric.
     // The hash collides with Telegram-style 32-bit IDs and Discord's API
     // rejects it as "Unknown Message" when the model tries to react/edit.
     messageId: p.messageId,
+    ...(p.messages ? { messages: p.messages } : {}),
+    ...(p.receivedAt !== undefined ? { receivedAt: p.receivedAt } : {}),
     source: "message",
     onEvent: async (event) => {
       switch (event.type) {

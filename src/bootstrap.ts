@@ -24,6 +24,7 @@ import {
 } from "./core/engine/dispatcher.js";
 import { bus } from "./core/bus/index.js";
 import {
+  resolveBatchWaiting,
   resolveIdleCompactSettings,
   type WeaverDeps,
 } from "./core/weaver/index.js";
@@ -419,6 +420,17 @@ async function reconcileChatModel(
   }
 }
 
+function weaverPolicyDeps(
+  config: TalonConfig,
+  frontends: Frontend[],
+): Pick<WeaverDeps, "idleCompact" | "idleCompactChat" | "batchWaiting"> {
+  return {
+    idleCompact: resolveIdleCompactSettings(config),
+    idleCompactChat: idleCompactChatDeps(frontends),
+    batchWaiting: resolveBatchWaiting(config),
+  };
+}
+
 export async function initBackendAndDispatcher(
   config: TalonConfig,
   frontend: FrontendSelection,
@@ -569,8 +581,7 @@ export async function initBackendAndDispatcher(
       resolveFrontendByNumericId(chatId, stringId, frontends).sendTyping(
         chatId,
       ),
-    idleCompact: resolveIdleCompactSettings(config), // cache-economics.md PR C
-    idleCompactChat: idleCompactChatDeps(frontends),
+    ...weaverPolicyDeps(config, frontends),
   });
 
   // Cross-subsystem reactions ride the bus, so the Weaver stays ignorant of

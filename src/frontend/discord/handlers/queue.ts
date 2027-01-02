@@ -9,6 +9,11 @@ import {
   friendlyMessage,
   RETRY_ELAPSED_CAP_MS,
 } from "../../../core/errors.js";
+import type { TurnInputMessage } from "../../../core/types.js";
+import {
+  resolveTurnScope,
+  type ToolScope,
+} from "../../../core/mcp-hub/guest-scope.js";
 import {
   recordMessageProcessed,
   recordMessageReceived,
@@ -36,21 +41,62 @@ export function enqueueMessage(
   // Tell the watchdog work has arrived — stuck detection compares this
   // against processing completions (idle chats must never look wedged).
   recordMessageReceived();
+  const stamped: QueuedMessage =
+    msg.receivedAt !== undefined ? msg : { ...msg, receivedAt: Date.now() };
   const existing = messageQueues.get(chatId);
   if (existing) {
     if (existing.messages.length >= MAX_QUEUED_PER_CHAT) return;
-    existing.messages.push(msg);
+    existing.messages.push(stamped);
     clearTimeout(existing.timer);
     existing.timer = setTimeout(() => flushQueue(chatId), DEBOUNCE_MS);
     return;
   }
   messageQueues.set(chatId, {
-    messages: [msg],
+    messages: [stamped],
     timer: setTimeout(() => flushQueue(chatId), DEBOUNCE_MS),
     config,
     chatId,
     numericChatId,
   });
+}
+
+/**
+ * Partition debounced Discord messages into maximal contiguous runs of the
+ * same `ToolScope` so senders with different scopes are never merged at the
+ * 500ms debounce boundary.
+ */
+export function splitDiscordBatchByScope(
+  chatId: string,
+  messages: readonly QueuedMessage[],
+): Array<{ scope: ToolScope; messages: QueuedMessage[] }> {
+  const runs: Array<{ scope: ToolScope; messages: QueuedMessage[] }> = [];
+  for (const msg of messages) {
+    const scope = resolveTurnScope({
+      chatId,
+      isGroup: msg.isGroup,
+      source: "message",
+      senderKeys: [`discord:${msg.senderId}`],
+    });
+    const tail = runs[runs.length - 1];
+    if (tail && tail.scope === scope) {
+      tail.messages.push(msg);
+    } else {
+      runs.push({ scope, messages: [msg] });
+    }
+  }
+  return runs;
+}
+
+function toDiscordTurnMessages(
+  messages: readonly QueuedMessage[],
+): TurnInputMessage[] {
+  return messages.map((m) => ({
+    text: m.prompt,
+    senderName: m.senderName,
+    ...(m.senderUsername ? { senderHandle: m.senderUsername } : {}),
+    messageId: m.messageId,
+    ...(m.receivedAt !== undefined ? { receivedAt: m.receivedAt } : {}),
+  }));
 }
 
 async function flushQueue(chatId: string): Promise<void> {
@@ -59,6 +105,22 @@ async function flushQueue(chatId: string): Promise<void> {
   messageQueues.delete(chatId);
 
   const { messages, config, numericChatId } = entry;
+  const runs = splitDiscordBatchByScope(chatId, messages);
+  await Promise.all(
+    runs.map((run) =>
+      flushScopeRun(config, chatId, numericChatId, run.messages, run.scope),
+    ),
+  );
+}
+
+async function flushScopeRun(
+  config: TalonConfig,
+  chatId: string,
+  numericChatId: number,
+  messages: QueuedMessage[],
+  scope: ToolScope,
+): Promise<void> {
+  const first = messages[0];
   const last = messages[messages.length - 1];
   const combinedPrompt =
     messages.length === 1
@@ -69,6 +131,16 @@ async function flushQueue(chatId: string): Promise<void> {
     chatTitle: last.chatTitle,
     username: last.senderUsername,
   });
+
+  const singleSender = messages.every((m) => m.senderId === last.senderId);
+  const senderKeys =
+    scope === "operator"
+      ? [`discord:${first.senderId}`]
+      : singleSender
+        ? [`discord:${last.senderId}`]
+        : [];
+  const turnMessages =
+    messages.length > 1 ? toDiscordTurnMessages(messages) : undefined;
 
   const runTurn = () =>
     processAndReply({
@@ -83,7 +155,10 @@ async function flushQueue(chatId: string): Promise<void> {
       isGroup: last.isGroup,
       senderUsername: last.senderUsername,
       senderId: last.senderId,
-      singleSender: messages.every((m) => m.senderId === last.senderId),
+      singleSender,
+      senderKeys,
+      messages: turnMessages,
+      receivedAt: last.receivedAt,
       channel: last.channel,
       chatTitle: last.chatTitle,
     });

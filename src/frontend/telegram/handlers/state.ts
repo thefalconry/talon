@@ -57,6 +57,7 @@ export type QueuedMessage = {
   senderId?: number;
   isGroup: boolean;
   chatTitle?: string;
+  receivedAt?: number;
 };
 
 export const messageQueues = new Map<

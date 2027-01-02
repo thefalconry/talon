@@ -96,12 +96,11 @@ export function formatRelativeAge(ts: number): string {
  * Full datetime for system prompt injection.
  * Example: "2026-03-21 14:32 Fri (Europe/Warsaw)"
  */
-export function formatFullDatetime(): string {
-  const now = new Date();
+export function formatFullDatetime(date: Date = new Date()): string {
   const tz = getTimezone();
-  const dateStr = toYMD(now);
-  const time = toHHMM(now);
-  const weekday = now.toLocaleString("en-US", {
+  const dateStr = toYMD(date);
+  const time = toHHMM(date);
+  const weekday = date.toLocaleString("en-US", {
     weekday: "short",
     timeZone: tz,
   });

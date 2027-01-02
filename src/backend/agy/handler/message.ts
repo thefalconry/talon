@@ -18,9 +18,10 @@
  *     cost is the delta against the previous result.
  */
 
-import type {
-  QueryParams,
-  QueryResult,
+import {
+  repromptParams,
+  type QueryParams,
+  type QueryResult,
 } from "../../runtime/turn/handler-types.js";
 import { getSession, incrementTurns } from "../../../storage/sessions.js";
 import { getChatSettings } from "../../../storage/chat-settings.js";
@@ -252,6 +253,8 @@ function buildTurnInput(inputs: {
     senderHandle: params.senderHandle,
     isGroup: params.isGroup,
     messageId: params.messageId,
+    messages: params.messages,
+    scopeNotice: params.scopeNotice,
     retrievedMemory: params.retrievedMemory,
   });
   // No `--system` flag exists: prepend the assembled prompt on the
@@ -312,7 +315,7 @@ async function deliverTurn(
     );
     return {
       retry: await handleMessage(
-        { ...params, text: buildDeliveryFailureReminder(err) },
+        repromptParams(params, buildDeliveryFailureReminder(err)),
         true,
       ),
     };

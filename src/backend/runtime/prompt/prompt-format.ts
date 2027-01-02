@@ -16,6 +16,7 @@
  */
 
 import { formatFullDatetime } from "../../../util/time.js";
+import type { TurnInputMessage } from "../../../core/types.js";
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
@@ -36,6 +37,19 @@ export type PromptFormatInputs = {
   isGroup?: boolean;
   /** Provider message id (Telegram numeric, Discord snowflake string). */
   messageId?: number | string;
+  /**
+   * Multiple waiting (or debounced) user messages coalesced into one turn.
+   * When present with length >= 2, each message is rendered in order with its
+   * own timestamp, sender, handle, message id and reply context instead of
+   * collapsing onto `senderName` / `messageId`. Absent or length <= 1 keeps
+   * single-message output byte-identical.
+   */
+  messages?: readonly TurnInputMessage[];
+  /**
+   * Tool-scope notice placed once at the top of a guest-scoped multi-message
+   * batch (single-message turns carry it directly in `text`).
+   */
+  scopeNotice?: string;
   /** When true, omit the leading `[YYYY-MM-DD HH:MM:SS]` tag. */
   omitTimeTag?: boolean;
   /**
@@ -74,19 +88,56 @@ export const RECALLED_MEMORY_HEADER =
  * is on the other end.
  */
 export function formatUserPrompt(inputs: PromptFormatInputs): string {
-  return withRecalledMemory(formatMessageLine(inputs), inputs.retrievedMemory);
+  const body =
+    inputs.messages && inputs.messages.length > 1
+      ? formatBatchedMessages(inputs)
+      : formatMessageLine(inputs);
+  return withRecalledMemory(body, inputs.retrievedMemory);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+/** Format one batched turn: optional scope notice, header, then each message in order. */
+function formatBatchedMessages(inputs: PromptFormatInputs): string {
+  const list = inputs.messages!;
+  const header = `[${list.length} waiting messages in this chat — handle them in order]`;
+  const lines = list.map((msg) =>
+    formatMessageLine({
+      text: msg.text,
+      senderName: msg.senderName,
+      senderHandle: msg.senderHandle,
+      isGroup: inputs.isGroup,
+      messageId: msg.messageId,
+      omitTimeTag: inputs.omitTimeTag,
+      receivedAt: msg.receivedAt,
+      alwaysLabelSender: true,
+    }),
+  );
+  const parts = [
+    ...(inputs.scopeNotice?.trim() ? [inputs.scopeNotice.trim()] : []),
+    header,
+    ...lines,
+  ];
+  return parts.join("\n\n");
+}
+
 /** The message line itself — time tag, sender label, `msg_id`, text. */
-function formatMessageLine(inputs: PromptFormatInputs): string {
-  const timeTag = inputs.omitTimeTag ? "" : `[${formatFullDatetime()}]`;
+function formatMessageLine(
+  inputs: PromptFormatInputs & {
+    receivedAt?: number;
+    alwaysLabelSender?: boolean;
+  },
+): string {
+  const timeTag = inputs.omitTimeTag
+    ? ""
+    : `[${formatFullDatetime(inputs.receivedAt !== undefined ? new Date(inputs.receivedAt) : undefined)}]`;
   const msgIdHint =
     inputs.messageId !== undefined ? ` [msg_id:${inputs.messageId}]` : "";
 
-  if (inputs.isGroup) {
-    const handle = inputs.senderHandle?.trim().replace(/^@+/, "");
+  if (inputs.isGroup || (inputs.alwaysLabelSender && inputs.senderName)) {
+    const handle = inputs.isGroup
+      ? inputs.senderHandle?.trim().replace(/^@+/, "")
+      : undefined;
     const who = handle
       ? `${inputs.senderName} (@${handle})`
       : inputs.senderName;

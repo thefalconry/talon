@@ -15,6 +15,8 @@
  * frontends never accidentally couple to the callback contract.
  */
 
+import type { TurnInputMessage } from "../../../core/types.js";
+
 // ── Query lifecycle (backend-internal) ──────────────────────────────────────
 
 /** Parameters for a backend AI query. */
@@ -35,6 +37,10 @@ export type QueryParams = {
    * Provider message ID. Telegram is numeric; Discord snowflakes are strings.
    */
   messageId?: number | string;
+  /** Coalesced waiting messages carried verbatim from `ChatRunParams`. */
+  messages?: readonly TurnInputMessage[];
+  /** Guest scope notice for a coalesced batch, carried verbatim from `ChatRunParams`. */
+  scopeNotice?: string;
   /**
    * Per-turn retrieved memory, carried verbatim from `ChatRunParams`.
    * The handler passes it to `formatUserPrompt` and does nothing else
@@ -77,6 +83,17 @@ export type QueryParams = {
     meta?: { failed?: boolean },
   ) => void;
 };
+
+/**
+ * Build follow-up params for an in-turn re-prompt (flow-violation or
+ * delivery-failure reminder), dropping any coalesced `messages`/`scopeNotice`
+ * from the original user turn so `formatUserPrompt` formats the reminder text.
+ */
+export function repromptParams<
+  T extends { text: string; messages?: unknown; scopeNotice?: unknown },
+>(params: T, text: string): T {
+  return { ...params, text, messages: undefined, scopeNotice: undefined };
+}
 
 /** Result of a backend AI query. */
 export type QueryResult = {

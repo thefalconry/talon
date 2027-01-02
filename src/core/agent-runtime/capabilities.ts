@@ -28,6 +28,7 @@ import type {
   ModelPickerResult,
   OneShotAgentParams,
   OneShotUsage,
+  TurnInputMessage,
   UnifiedModelInfo,
   UnifiedModelResolution,
   UnifiedProviderInfo,
@@ -56,6 +57,18 @@ export interface ChatRunParams {
   isGroup?: boolean;
   /** Provider message ID. Telegram is numeric; Discord snowflakes are strings. */
   messageId?: number | string;
+  /**
+   * Individual messages when this turn coalesced 2+ waiting (or debounced)
+   * user messages of the same scope. `formatUserPrompt` renders each in order
+   * with its own timestamp, sender, handle, message id and reply context.
+   * Omitted for single-message turns so existing prompts stay byte-identical.
+   */
+  messages?: readonly TurnInputMessage[];
+  /**
+   * Tool-scope notice placed once at the top of a guest-scoped multi-message
+   * batch (single-message turns carry it via `scopePrompt` in `text`).
+   */
+  scopeNotice?: string;
   /**
    * Memory retrieved for this turn by `core/memory/turn-retrieval.ts`,
    * already ranked, trust-filtered and budgeted. The Weaver resolves it
