@@ -84,6 +84,7 @@ export type QueuedMessage = {
   isGroup: boolean;
   channel: TextBasedChannel;
   chatTitle?: string;
+  receivedAt?: number;
 };
 
 export const messageQueues = new Map<

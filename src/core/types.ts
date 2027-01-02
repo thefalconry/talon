@@ -241,6 +241,23 @@ type StreamEventSink = {
   ) => void | Promise<void>;
 };
 
+/**
+ * One user message carried inside a batched turn (coalesced waiting messages
+ * or a frontend's short debounce window). Keeps every message's own identity
+ * and reply context instead of collapsing the batch onto the last sender.
+ */
+export type TurnInputMessage = {
+  /** Message body, including any frontend reply/forward/attachment framing. */
+  text: string;
+  senderName: string;
+  /** Sender's platform handle without `@` (Telegram username, Discord username). */
+  senderHandle?: string;
+  /** Provider message ID. Numeric for Telegram, string snowflake for Discord. */
+  messageId?: number | string;
+  /** Epoch ms when the message arrived (used for its timestamp prefix). */
+  receivedAt?: number;
+};
+
 /** Parameters for the dispatcher. */
 export type ExecuteParams = {
   chatId: string;
@@ -265,6 +282,14 @@ export type ExecuteParams = {
   isGroup: boolean;
   /** Provider message ID. Numeric for Telegram, string snowflake for Discord. */
   messageId?: number | string;
+  /**
+   * Individual messages when a frontend's own debounce already grouped
+   * multiple same-scope messages before calling `execute()`. Preserves each
+   * message's sender, handle, message id, timestamp and reply context.
+   */
+  messages?: readonly TurnInputMessage[];
+  /** Epoch ms when the message arrived; defaults to enqueue time in Weaver. */
+  receivedAt?: number;
   source: "message" | "pulse" | "cron" | "trigger" | "agent";
   /**
    * Optional per-run model override (a model id valid on the chat's backend).

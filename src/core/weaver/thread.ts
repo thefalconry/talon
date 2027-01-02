@@ -16,6 +16,21 @@
  */
 
 import { ThreadSession, type SessionSummary } from "./thread-session.js";
+import type { QueuedTurnEntry } from "./queue/waiting-batch.js";
+
+/** Decision returned by a `takeWaitingTurns` predicate for the next FIFO item. */
+export type QueueInspectDecision = "take" | "skip-killed" | "stop";
+
+type QueueSlot =
+  | {
+      kind: "task";
+      run: () => Promise<void>;
+    }
+  | {
+      kind: "turn";
+      entry: QueuedTurnEntry;
+      run: (entry: QueuedTurnEntry) => Promise<void>;
+    };
 
 /**
  * The warp — the durable per-turn binding the Shuttle carries the weft
@@ -53,7 +68,8 @@ export class Thread {
   readonly chatId: string;
 
   // ── Serialization (per-chat FIFO) ──────────────────────────────────────────
-  private chain: Promise<unknown> | undefined;
+  private readonly queue: QueueSlot[] = [];
+  private draining = false;
   private queuedCount = 0;
 
   // ── Execution context (per-turn; absorbed from gateway ChatContext) ─────────
@@ -95,23 +111,102 @@ export class Thread {
   }
 
   enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const prev = this.chain ?? Promise.resolve();
     this.queuedCount++;
-
-    // Use .catch(() => {}) on prev to prevent unhandled rejections —
-    // previous query's error is already handled by its own caller.
-    const queued = prev.catch(() => {}).then(fn);
-    this.chain = queued; // must happen before any await
-
-    // Clean up chain entry when this is the last in the chain.
-    queued
-      .catch(() => {})
-      .finally(() => {
-        this.queuedCount--;
-        if (this.chain === queued) this.chain = undefined;
+    return new Promise<T>((resolve, reject) => {
+      this.queue.push({
+        kind: "task",
+        run: async () => {
+          try {
+            const value = await fn();
+            this.queuedCount--;
+            resolve(value);
+          } catch (err) {
+            this.queuedCount--;
+            reject(err);
+          }
+        },
       });
+      this.kickDrain();
+    });
+  }
 
-    return queued;
+  /**
+   * Enqueue an inspectable Weaver turn on this chat's FIFO. `runner` is called
+   * when `entry` reaches the head of the queue (unless an earlier turn
+   * coalesced `entry` into its batch first via `takeWaitingTurns`).
+   *
+   * `runner` owns calling `releaseInFlight(count)` before settling its
+   * entries' promises so `inFlightCount` and `busy` stay accurate across
+   * coalesced batches.
+   */
+  enqueueTurn(
+    entry: QueuedTurnEntry,
+    runner: (head: QueuedTurnEntry) => Promise<void>,
+  ): void {
+    this.queuedCount++;
+    this.queue.push({ kind: "turn", entry, run: runner });
+    this.kickDrain();
+  }
+
+  /**
+   * Inspect consecutive waiting turns at the front of the FIFO (strict
+   * arrival order). Stops immediately at any non-turn slot (e.g. idle
+   * compaction) or whenever `inspect` returns `"stop"` (e.g. a scope
+   * boundary or a background turn). Killed entries where `inspect` returns
+   * `"skip-killed"` are shifted out into `killed` so the caller can settle
+   * them without merging them or blocking valid messages behind them.
+   */
+  takeWaitingTurns(
+    inspect: (entry: QueuedTurnEntry) => QueueInspectDecision,
+    maxTaken: number,
+  ): { taken: QueuedTurnEntry[]; killed: QueuedTurnEntry[] } {
+    const taken: QueuedTurnEntry[] = [];
+    const killed: QueuedTurnEntry[] = [];
+    while (this.queue.length > 0 && taken.length < maxTaken) {
+      const next = this.queue[0];
+      if (next.kind !== "turn") break;
+      const decision = inspect(next.entry);
+      if (decision === "stop") break;
+      this.queue.shift();
+      if (decision === "skip-killed") {
+        killed.push(next.entry);
+      } else {
+        taken.push(next.entry);
+      }
+    }
+    return { taken, killed };
+  }
+
+  /** Release `count` in-flight turn slots once their turn settles. */
+  releaseInFlight(count: number): void {
+    this.queuedCount = Math.max(0, this.queuedCount - count);
+  }
+
+  private kickDrain(): void {
+    if (this.draining) return;
+    this.draining = true;
+    void this.drain();
+  }
+
+  private async drain(): Promise<void> {
+    try {
+      while (this.queue.length > 0) {
+        const slot = this.queue.shift()!;
+        try {
+          if (slot.kind === "task") {
+            await slot.run();
+          } else {
+            await slot.run(slot.entry);
+          }
+        } catch {
+          // Each slot settles its own caller promise; never let a throw stop
+          // subsequent turns queued on this Thread.
+        }
+      }
+    } finally {
+      this.draining = false;
+      if (this.queue.length > 0) this.kickDrain();
+    }
   }
 
   // ── Execution context ─────────────────────────────────────────────────────────

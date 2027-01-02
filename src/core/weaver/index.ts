@@ -11,3 +11,4 @@ export {
   type WeaverDeps,
 } from "./weaver.js";
 export { resolveIdleCompactSettings } from "./idle-compact.js";
+export { resolveBatchWaiting } from "./queue/waiting-batch.js";

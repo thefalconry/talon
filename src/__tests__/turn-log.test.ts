@@ -44,12 +44,13 @@ function params(input: Partial<ExecuteParams> = {}): ExecuteParams {
   };
 }
 
-function makeWeaver(backend: Backend) {
+function makeWeaver(backend: Backend, opts?: { batchWaiting?: boolean }) {
   return new Weaver({
     getBackend: () => backend,
     resolveActiveModel: stubResolveActiveModel("claude", "stub-model"),
     context: { acquire: vi.fn(), release: vi.fn(), getMessageCount: () => 0 },
     sendTyping: vi.fn(async () => {}),
+    ...opts,
   });
 }
 
@@ -164,7 +165,8 @@ describe("turn lifecycle lines", () => {
       if (q.text === "first") await gate;
       return okResult(q.text);
     });
-    const weaver = makeWeaver(stubBackend({ query }));
+    // Exercise per-turn queue depth without waiting-message coalescing.
+    const weaver = makeWeaver(stubBackend({ query }), { batchWaiting: false });
 
     const p1 = weaver.runTurn(params({ chatId: "c-q", prompt: "first" }));
     const p2 = weaver.runTurn(params({ chatId: "c-q", prompt: "second" }));

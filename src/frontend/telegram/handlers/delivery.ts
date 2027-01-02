@@ -5,6 +5,7 @@
 
 import type { Bot } from "grammy";
 import type { TalonConfig } from "../../../core/config/index.js";
+import type { TurnInputMessage } from "../../../core/types.js";
 import { execute } from "../../../core/engine/dispatcher.js";
 import { toolInputToRecord } from "../../../core/agent-runtime/events.js";
 import { appendDailyLogResponse } from "../../../storage/daily-log.js";
@@ -67,6 +68,12 @@ export type ProcessAndReplyParams = {
    * queue passes `[]` when a batch mixes senders, which guest-scopes it.
    */
   senderKeys?: readonly string[];
+  /** Individual messages when the debounce batch grouped 2+ same-scope items. */
+  messages?: readonly TurnInputMessage[];
+  /** Arrival timestamp of the message (epoch ms). */
+  receivedAt?: number;
+  /** Pre-resolved operator-in-group check from `flushQueue` (avoids re-awaiting). */
+  operatorInChat?: boolean;
   chatTitle?: string;
 };
 
@@ -214,11 +221,17 @@ export async function processAndReply(
       // Only asked when the install opts in — it costs a (cached)
       // getChatMember call per group turn.
       operatorInChat:
-        isGroup && params.config.guestDmScope?.operatorGroups
-          ? await isAdminInGroup(bot, numericChatId)
-          : undefined,
+        params.operatorInChat !== undefined
+          ? params.operatorInChat
+          : isGroup && params.config.guestDmScope?.operatorGroups
+            ? await isAdminInGroup(bot, numericChatId)
+            : undefined,
       isGroup,
       messageId,
+      ...(params.messages ? { messages: params.messages } : {}),
+      ...(params.receivedAt !== undefined
+        ? { receivedAt: params.receivedAt }
+        : {}),
       source: "message",
       onEvent: async (event) => {
         switch (event.type) {

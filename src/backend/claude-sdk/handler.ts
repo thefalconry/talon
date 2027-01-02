@@ -36,6 +36,7 @@ import {
 } from "../../core/agent-runtime/events.js";
 import type { ChatRunParams } from "../../core/agent-runtime/capabilities.js";
 import { makeBareModelRef } from "../../core/agent-runtime/model-ref.js";
+import { repromptParams } from "../runtime/turn/handler-types.js";
 import { applyRetryDecisionStream } from "../runtime/turn/handle-retry.js";
 import {
   buildSdkOptions,
@@ -521,6 +522,8 @@ function buildTurnPrompt(
     senderHandle: params.senderHandle,
     isGroup: params.isGroup,
     messageId: params.messageId,
+    messages: params.messages,
+    scopeNotice: params.scopeNotice,
     retrievedMemory: params.retrievedMemory,
   });
   if (frontend && previousTurns === 0 && !internal.flowRetries) {
@@ -884,10 +887,8 @@ export async function* runChatTurn(
       })
     : undefined;
   if (violation?.violated && violation.shouldRetry) {
-    yield* runChatTurn(
-      { ...params, text: violation.reminder },
-      { ..._internal, flowRetries: flowRetries + 1 },
-    );
+    const next = repromptParams(params, violation.reminder);
+    yield* runChatTurn(next, { ..._internal, flowRetries: flowRetries + 1 });
     return;
   }
 

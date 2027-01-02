@@ -1071,6 +1071,21 @@ const configSchema = z.object({
     .optional(),
 
   /**
+   * Turn scheduling & batching (issue #1541).
+   *
+   *   - `batchWaiting` — when a turn starts, coalesce all same-scope user
+   *     messages already waiting in that chat into one turn, in order, each
+   *     with its own sender, message id and reply context (default true).
+   *     Set false to keep one turn per queued message.
+   */
+  turns: z
+    .object({
+      batchWaiting: z.boolean().default(true),
+    })
+    .strict()
+    .optional(),
+
+  /**
    * Developer build flag. Gates dev-only affordances such as the
    * `/update` self-update command. Off by default so packaged /
    * end-user deployments never expose them.

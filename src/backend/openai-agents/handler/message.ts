@@ -10,9 +10,10 @@
  */
 
 import { Agent, run, type Model } from "@openai/agents";
-import type {
-  QueryParams,
-  QueryResult,
+import {
+  repromptParams,
+  type QueryParams,
+  type QueryResult,
 } from "../../runtime/turn/handler-types.js";
 import { getSession, incrementTurns } from "../../../storage/sessions.js";
 import { getChatSettings } from "../../../storage/chat-settings.js";
@@ -109,6 +110,8 @@ function buildTurnPrompt(
     senderHandle: params.senderHandle,
     isGroup: params.isGroup,
     messageId: params.messageId,
+    messages: params.messages,
+    scopeNotice: params.scopeNotice,
     retrievedMemory: params.retrievedMemory,
   });
   if (frontend && previousTurns === 0 && !isRetry) {
@@ -412,9 +415,8 @@ export async function handleMessage(
         })
       : undefined;
   if (violation?.violated && violation.shouldRetry) {
-    // Recursive call owns the `incrementTurns` for this user message.
     return handleMessage(
-      { ...params, text: violation.reminder },
+      repromptParams(params, violation.reminder),
       _retried,
       _flowRetries + 1,
     );

@@ -11,9 +11,10 @@
  */
 
 import type { Thread, Usage } from "@openai/codex-sdk";
-import type {
-  QueryParams,
-  QueryResult,
+import {
+  repromptParams,
+  type QueryParams,
+  type QueryResult,
 } from "../../runtime/turn/handler-types.js";
 import {
   getSession,
@@ -218,6 +219,8 @@ function buildTurnPrompt(params: QueryParams): string {
     senderHandle: params.senderHandle,
     isGroup: params.isGroup,
     messageId: params.messageId,
+    messages: params.messages,
+    scopeNotice: params.scopeNotice,
     retrievedMemory: params.retrievedMemory,
   });
 }
@@ -593,7 +596,7 @@ export async function handleMessage(
         `[${chatId}] ${err.message}; re-prompting Codex with delivery failure`,
       );
       return handleMessage(
-        { ...params, text: buildDeliveryFailureReminder(err) },
+        repromptParams(params, buildDeliveryFailureReminder(err)),
         true,
       );
     }

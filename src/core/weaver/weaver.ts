@@ -35,6 +35,13 @@ import {
   resolveTurnScope,
   scopePrompt,
 } from "../mcp-hub/guest-scope.js";
+import {
+  canCoalesceWith,
+  MAX_COALESCED_MESSAGES,
+  mergeBatchEntries,
+  type MergedTurn,
+  type QueuedTurnEntry,
+} from "./queue/waiting-batch.js";
 import { Loom } from "./loom.js";
 import { carryTurnEvents, startShuttleTiming } from "./shuttle.js";
 import type { Thread, ThreadSnapshot } from "./thread.js";
@@ -88,17 +95,24 @@ export type WeaverDeps = {
    * status message, and the `"ask"` buttons. Absent = silent wait.
    */
   idleCompactChat?: Pick<IdleCompactorDeps, "notify" | "ask">;
+  /**
+   * Coalesce consecutive same-scope waiting user messages into one turn when
+   * that turn starts (`config.turns.batchWaiting`). Defaults to `true`.
+   */
+  batchWaiting?: boolean;
 };
 
 export class Weaver {
   readonly loom: Loom;
   private readonly deps: WeaverDeps;
+  private readonly batchWaiting: boolean;
   private activeCount = 0;
   /** Idle compaction: timers, running passes and precomputes per chat. */
   private readonly idleCompactor: IdleCompactor | undefined;
 
   constructor(deps: WeaverDeps, loom = new Loom()) {
     this.deps = deps;
+    this.batchWaiting = deps.batchWaiting !== false;
     this.idleCompactor = deps.idleCompact?.enabled
       ? new IdleCompactor({
           settings: deps.idleCompact,
@@ -134,14 +148,19 @@ export class Weaver {
     // interrupt the same chat's currently running one.
     const chat = this.deps.getBackend(params.chatId).chat;
     const interrupt = chat?.interruptChatTurn?.bind(chat);
-    const lifecycle = { started: false, killed: false, enqueuedAt: Date.now() };
+    const now = Date.now();
+    const lifecycle = { started: false, killed: false, enqueuedAt: now };
     // The turn id is minted at enqueue so a queued turn's wait is already
     // attributable; the log scope goes live when the turn starts running.
-    const scope = createTurnScope(params.chatId, {
+    const logScope = createTurnScope(params.chatId, {
       sender: params.senderKeys?.[0] ?? (params.senderName || undefined),
       source: params.source,
     });
-    const trace = createTurnTrace(scope.turnId, params, thread.inFlightCount);
+    const trace = createTurnTrace(
+      logScope.turnId,
+      params,
+      thread.inFlightCount,
+    );
     // Registered before enqueueing so a turn waiting in its chat's FIFO is
     // visible as `queued` in the task table, not invisible until it runs.
     const task = taskTable.enqueue({
@@ -157,14 +176,19 @@ export class Weaver {
           }
         : {}),
     });
-    return thread.enqueue(() =>
-      runInTurnScope(scope, () =>
-        this.run(thread, params, task, lifecycle, trace),
-      ).finally(() => {
-        closeTurnScope(scope);
-        this.idleCompactor?.onTurnSettled(params.chatId);
-      }),
-    );
+    return new Promise<ExecuteResult>((resolve, reject) => {
+      const entry: QueuedTurnEntry = {
+        params,
+        task,
+        lifecycle,
+        trace,
+        logScope,
+        receivedAt: params.receivedAt ?? now,
+        resolve,
+        reject,
+      };
+      thread.enqueueTurn(entry, (head) => this.runQueuedTurn(thread, head));
+    });
   }
 
   /** Number of turns currently running (not queued) across all chats. */
@@ -181,21 +205,82 @@ export class Weaver {
     return this.loom.snapshot();
   }
 
+  /** Settle an entry that was killed while waiting in the chat's FIFO. */
+  private settleKilledEntry(thread: Thread, entry: QueuedTurnEntry): void {
+    entry.task.fail(new Error("killed while queued"));
+    logTurnEnd(entry.trace, "aborted", { reason: "killed-while-queued" });
+    entry.trace.tools.close();
+    closeTurnScope(entry.logScope);
+    thread.releaseInFlight(1);
+    entry.resolve(
+      this.emptyResult("Turn killed before it started.", entry.params),
+    );
+  }
+
+  /**
+   * Dequeue a turn at the head of `thread` and, when enabled, fold in all
+   * consecutive compatible (same-scope) waiting user messages immediately
+   * behind it.
+   */
+  private async runQueuedTurn(
+    thread: Thread,
+    head: QueuedTurnEntry,
+  ): Promise<void> {
+    if (head.lifecycle.killed) {
+      this.settleKilledEntry(thread, head);
+      this.idleCompactor?.onTurnSettled(head.params.chatId);
+      return;
+    }
+
+    const headScope = resolveTurnScope(head.params);
+    const followers: QueuedTurnEntry[] = [];
+    if (this.batchWaiting && head.params.source === "message") {
+      const { taken, killed } = thread.takeWaitingTurns((candidate) => {
+        if (candidate.lifecycle.killed) return "skip-killed";
+        return canCoalesceWith(head, headScope, candidate) ? "take" : "stop";
+      }, MAX_COALESCED_MESSAGES - 1);
+      for (const dropped of killed) this.settleKilledEntry(thread, dropped);
+      followers.push(...taken);
+    }
+
+    const batch = [head, ...followers];
+    const merged = mergeBatchEntries(batch, headScope);
+    if (followers.length > 0) {
+      logDebug(
+        "dispatcher",
+        `coalesced ${batch.length} waiting messages into turn=${head.trace.turnId} chat=${head.params.chatId} scope=${merged.scope}`,
+      );
+      for (const follower of followers) {
+        // Folded into `head`'s turn: settle its queued task without double-
+        // counting usage so `/ps` and `/stop` see only the one live turn.
+        follower.lifecycle.started = true;
+        follower.task.succeed();
+        follower.trace.tools.close();
+        closeTurnScope(follower.logScope);
+      }
+    }
+
+    try {
+      const result = await runInTurnScope(head.logScope, () =>
+        this.run(thread, head, merged),
+      );
+      thread.releaseInFlight(batch.length);
+      for (const item of batch) item.resolve(result);
+    } catch (err) {
+      thread.releaseInFlight(batch.length);
+      for (const item of batch) item.reject(err);
+    } finally {
+      closeTurnScope(head.logScope);
+      this.idleCompactor?.onTurnSettled(head.params.chatId);
+    }
+  }
+
   private async run(
     thread: Thread,
-    params: ExecuteParams,
-    task: TaskHandle,
-    lifecycle: { started: boolean; killed: boolean; enqueuedAt: number },
-    trace: TurnTrace,
+    head: QueuedTurnEntry,
+    merged: MergedTurn,
   ): Promise<ExecuteResult> {
-    if (lifecycle.killed) {
-      // Killed while queued — the turn never reaches the backend. The
-      // caller still gets a resolved (empty) result; nothing is delivered
-      // to the chat, which is the point of the kill.
-      task.fail(new Error("killed while queued"));
-      logTurnEnd(trace, "aborted", { reason: "killed-while-queued" });
-      return this.emptyResult("Turn killed before it started.", params);
-    }
+    const { task, lifecycle, trace } = head;
     lifecycle.started = true;
     trace.startedAt = Date.now();
     this.activeCount++;
@@ -203,7 +288,7 @@ export class Weaver {
     try {
       const result = await this.executeInner(
         thread,
-        params,
+        merged,
         task,
         { queueWait: Date.now() - lifecycle.enqueuedAt },
         trace,
@@ -248,11 +333,12 @@ export class Weaver {
 
   private async executeInner(
     thread: Thread,
-    params: ExecuteParams,
+    merged: MergedTurn,
     task: TaskHandle,
     phases: Partial<Record<TurnPhase, number>>,
     trace: TurnTrace,
   ): Promise<ExecuteResult> {
+    const { params, scope } = merged;
     const { context } = this.deps;
     const backend = this.deps.getBackend(params.chatId);
     const reqId = randomBytes(4).toString("hex");
@@ -275,9 +361,8 @@ export class Weaver {
       return this.emptyResult(warp.message, params);
     }
 
-    // Tool scope is decided per sender: a non-operator gets the guest
-    // surface, and a backend that can't enforce it doesn't get the turn.
-    const scope = resolveTurnScope(params);
+    // Tool scope was verified per message before coalescing; a backend that
+    // can't enforce guest scope refuses the turn.
     if (scope === "guest" && !backendEnforcesGuestScope(backend.id)) {
       logWarn(
         "dispatcher",
@@ -346,6 +431,8 @@ export class Weaver {
         senderHandle: params.senderHandle,
         isGroup: params.isGroup,
         messageId: params.messageId,
+        ...(merged.messages ? { messages: merged.messages } : {}),
+        ...(merged.scopeNotice ? { scopeNotice: merged.scopeNotice } : {}),
         retrievedMemory: memory?.text,
       });
       const timing = startShuttleTiming();
