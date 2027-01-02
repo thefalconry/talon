@@ -95,6 +95,38 @@ export function formatUserPrompt(inputs: PromptFormatInputs): string {
   return withRecalledMemory(body, inputs.retrievedMemory);
 }
 
+/**
+ * Format one or more user messages steered into an in-flight turn at a tool
+ * boundary. Clearly marks them as new messages that arrived mid-turn, each
+ * carrying its own timestamp, sender, handle (in groups), `msg_id` and reply
+ * context. Shared by every steering-capable backend so the model sees one
+ * consistent framing.
+ */
+export function formatSteeringMessages(inputs: {
+  messages: readonly TurnInputMessage[];
+  isGroup?: boolean;
+  omitTimeTag?: boolean;
+}): string {
+  const { messages, isGroup, omitTimeTag } = inputs;
+  const header =
+    messages.length === 1
+      ? "[New message arrived while you were working — handle it in this turn instead of answering stale work:]"
+      : `[${messages.length} new messages arrived while you were working — handle them in order in this turn instead of answering stale work:]`;
+  const lines = messages.map((msg) =>
+    formatMessageLine({
+      text: msg.text,
+      senderName: msg.senderName,
+      senderHandle: msg.senderHandle,
+      isGroup,
+      messageId: msg.messageId,
+      omitTimeTag,
+      receivedAt: msg.receivedAt,
+      alwaysLabelSender: true,
+    }),
+  );
+  return [header, ...lines].join("\n\n");
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 /** Format one batched turn: optional scope notice, header, then each message in order. */

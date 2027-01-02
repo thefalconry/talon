@@ -63,6 +63,16 @@ export function resolveBatchWaiting(config: {
 }
 
 /**
+ * Config helper for `WeaverDeps.steering`. Defaults to `false` (off) so
+ * mid-turn steering is strictly opt-in until enabled in config.
+ */
+export function resolveSteering(config: {
+  turns?: { steering?: boolean };
+}): boolean {
+  return config.turns?.steering === true;
+}
+
+/**
  * Decide whether a waiting `candidate` immediately behind `head` may be
  * merged into `head`'s turn.
  *
@@ -86,7 +96,9 @@ export function canCoalesceWith(
 }
 
 /** Expand one queued entry into its ordered individual user messages. */
-function expandEntryMessages(entry: QueuedTurnEntry): TurnInputMessage[] {
+export function expandEntryMessages(
+  entry: QueuedTurnEntry,
+): TurnInputMessage[] {
   const existing = entry.params.messages;
   if (existing && existing.length > 0) {
     return existing.map((m) => ({

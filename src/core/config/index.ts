@@ -1071,16 +1071,22 @@ const configSchema = z.object({
     .optional(),
 
   /**
-   * Turn scheduling & batching (issue #1541).
+   * Turn scheduling & steering (issue #1541).
    *
    *   - `batchWaiting` — when a turn starts, coalesce all same-scope user
    *     messages already waiting in that chat into one turn, in order, each
    *     with its own sender, message id and reply context (default true).
    *     Set false to keep one turn per queued message.
+   *   - `steering` — offer compatible (same-scope) user messages that arrive
+   *     mid-turn to the running turn at the next tool boundary instead of
+   *     making them wait for a turn of their own (default false). Supported
+   *     on backends that declare `ChatBackend.supportsSteering` (Claude SDK,
+   *     OpenAI Agents); other backends keep the waiting queue.
    */
   turns: z
     .object({
       batchWaiting: z.boolean().default(true),
+      steering: z.boolean().default(false),
     })
     .strict()
     .optional(),

@@ -17,7 +17,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import type { Backend } from "../agent-runtime/capabilities.js";
+import type { Backend, ChatRunParams } from "../agent-runtime/capabilities.js";
 import type { AgentResult } from "../agent-runtime/events.js";
 import type { ModelRef } from "../agent-runtime/model-ref.js";
 import type { ContextManager, ExecuteParams, ExecuteResult } from "../types.js";
@@ -42,8 +42,13 @@ import {
   type MergedTurn,
   type QueuedTurnEntry,
 } from "./queue/waiting-batch.js";
+import { TurnSteeringController } from "./queue/steering.js";
 import { Loom } from "./loom.js";
-import { carryTurnEvents, startShuttleTiming } from "./shuttle.js";
+import {
+  carryTurnEvents,
+  startShuttleTiming,
+  type ShuttleObserver,
+} from "./shuttle.js";
 import type { Thread, ThreadSnapshot } from "./thread.js";
 import { startTurnCpu } from "./turn-cpu.js";
 import { startTypingLoop } from "./typing-loop.js";
@@ -100,12 +105,20 @@ export type WeaverDeps = {
    * that turn starts (`config.turns.batchWaiting`). Defaults to `true`.
    */
   batchWaiting?: boolean;
+  /**
+   * Offer compatible (same-scope) user messages that arrive mid-turn to the
+   * running turn at the next tool boundary (`config.turns.steering`).
+   * Defaults to `false`. Only honoured on backends declaring
+   * `ChatBackend.supportsSteering`.
+   */
+  steering?: boolean;
 };
 
 export class Weaver {
   readonly loom: Loom;
   private readonly deps: WeaverDeps;
   private readonly batchWaiting: boolean;
+  private readonly steering: boolean;
   private activeCount = 0;
   /** Idle compaction: timers, running passes and precomputes per chat. */
   private readonly idleCompactor: IdleCompactor | undefined;
@@ -113,6 +126,7 @@ export class Weaver {
   constructor(deps: WeaverDeps, loom = new Loom()) {
     this.deps = deps;
     this.batchWaiting = deps.batchWaiting !== false;
+    this.steering = deps.steering === true;
     this.idleCompactor = deps.idleCompact?.enabled
       ? new IdleCompactor({
           settings: deps.idleCompact,
@@ -260,13 +274,31 @@ export class Weaver {
       }
     }
 
+    const steeringController =
+      this.steering && head.params.source === "message"
+        ? new TurnSteeringController({
+            thread,
+            head,
+            scope: merged.scope,
+            runner: (next) => this.runQueuedTurn(thread, next),
+            getBridgeMessageCount: () =>
+              this.deps.context.getMessageCount(
+                merged.params.numericChatId,
+                merged.params.chatId,
+              ),
+            settleKilled: (dropped) => this.settleKilledEntry(thread, dropped),
+          })
+        : undefined;
+
     try {
       const result = await runInTurnScope(head.logScope, () =>
-        this.run(thread, head, merged),
+        this.run(thread, head, merged, steeringController),
       );
+      steeringController?.settleSucceeded(result);
       thread.releaseInFlight(batch.length);
       for (const item of batch) item.resolve(result);
     } catch (err) {
+      steeringController?.settleFailed(err);
       thread.releaseInFlight(batch.length);
       for (const item of batch) item.reject(err);
     } finally {
@@ -279,6 +311,7 @@ export class Weaver {
     thread: Thread,
     head: QueuedTurnEntry,
     merged: MergedTurn,
+    steering?: TurnSteeringController,
   ): Promise<ExecuteResult> {
     const { task, lifecycle, trace } = head;
     lifecycle.started = true;
@@ -292,6 +325,7 @@ export class Weaver {
         task,
         { queueWait: Date.now() - lifecycle.enqueuedAt },
         trace,
+        steering,
       );
       const usage = {
         inputTokens: result.inputTokens,
@@ -337,6 +371,7 @@ export class Weaver {
     task: TaskHandle,
     phases: Partial<Record<TurnPhase, number>>,
     trace: TurnTrace,
+    steering?: TurnSteeringController,
   ): Promise<ExecuteResult> {
     const { params, scope } = merged;
     const { context } = this.deps;
@@ -423,18 +458,15 @@ export class Weaver {
       // A precomputed idle compaction is switched in (or discarded) here.
       await this.idleCompactor?.beforeTurn(params.chatId, warp.ref.id);
       const memory = resolveTurnMemory(params, phases);
-      const stream = backend.chat.runChatTurn({
-        chatId: params.chatId,
-        model: warp.ref,
-        text: scopePrompt(scope, params.prompt),
-        senderName: params.senderName,
-        senderHandle: params.senderHandle,
-        isGroup: params.isGroup,
-        messageId: params.messageId,
-        ...(merged.messages ? { messages: merged.messages } : {}),
-        ...(merged.scopeNotice ? { scopeNotice: merged.scopeNotice } : {}),
-        retrievedMemory: memory?.text,
-      });
+      const canSteer = Boolean(steering && backend.chat.supportsSteering);
+      const stream = backend.chat.runChatTurn(
+        buildChatRunParams(
+          merged,
+          warp.ref,
+          memory?.text,
+          canSteer ? steering : undefined,
+        ),
+      );
       const timing = startShuttleTiming();
       // CPU and wall clock over the same bracket, so `turn.cpu_ms` can be
       // divided by `turn.stream_ms` (see turn-cpu.ts). Recorded on the
@@ -446,6 +478,7 @@ export class Weaver {
         params.onEvent,
         timing,
         trace.tools,
+        canSteer ? buildSteeringObserver(steering!) : undefined,
       );
       phases.stream = Date.now() - streamStartedAt;
       stopCpu();
@@ -562,6 +595,37 @@ function resolveTurnMemory(
   phases.memory = Date.now() - startedAt;
   recordHistogram("turn.memory_chars", memory?.chars ?? 0);
   return memory;
+}
+
+function buildChatRunParams(
+  merged: MergedTurn,
+  model: ModelRef,
+  retrievedMemory: string | undefined,
+  steering: TurnSteeringController | undefined,
+): ChatRunParams {
+  const { params, scope } = merged;
+  return {
+    chatId: params.chatId,
+    model,
+    text: scopePrompt(scope, params.prompt),
+    senderName: params.senderName,
+    senderHandle: params.senderHandle,
+    isGroup: params.isGroup,
+    messageId: params.messageId,
+    ...(merged.messages ? { messages: merged.messages } : {}),
+    ...(merged.scopeNotice ? { scopeNotice: merged.scopeNotice } : {}),
+    ...(steering ? { takeSteeringMessages: () => steering.take() } : {}),
+    retrievedMemory,
+  };
+}
+
+function buildSteeringObserver(
+  steering: TurnSteeringController,
+): ShuttleObserver {
+  return {
+    onRunStarted: () => steering.onRunStarted(),
+    onAssistantMessageDelivered: () => steering.onAssistantMessageDelivered(),
+  };
 }
 
 /** `queue=12ms warp=3ms ttft=1840ms stream=6200ms delivery=310ms` */

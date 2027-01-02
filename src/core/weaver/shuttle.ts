@@ -43,6 +43,11 @@ export type ShuttleTiming = {
 
 export const startShuttleTiming = (): ShuttleTiming => ({ deliveryMs: 0 });
 
+export type ShuttleObserver = {
+  onRunStarted?: () => void;
+  onAssistantMessageDelivered?: () => void;
+};
+
 /**
  * Pump the stream to completion. Returns the `completed` event's
  * result (if the backend emitted one); throws `AgentRunError` when the
@@ -54,6 +59,7 @@ export async function carryTurnEvents(
   onEvent?: EventSink,
   timing?: ShuttleTiming,
   tools?: TurnToolLog,
+  observer?: ShuttleObserver,
 ): Promise<AgentResult | undefined> {
   let agentResult: AgentResult | undefined;
   const sink: EventSink | undefined =
@@ -74,7 +80,9 @@ export async function carryTurnEvents(
     if (timing && timing.firstEventAt === undefined) {
       timing.firstEventAt = Date.now();
     }
-    if (event.type === "completed") {
+    if (event.type === "run_started") {
+      observer?.onRunStarted?.();
+    } else if (event.type === "completed") {
       agentResult = event.result;
     } else if (event.type === "tool_call") {
       tools?.onCall(event);
@@ -86,6 +94,7 @@ export async function carryTurnEvents(
       try {
         await sink?.(event);
         event.deliveryAck.resolve();
+        observer?.onAssistantMessageDelivered?.();
       } catch (err) {
         event.deliveryAck.reject(err);
       }
@@ -93,6 +102,9 @@ export async function carryTurnEvents(
     }
 
     await sink?.(event);
+    if (event.type === "assistant_message") {
+      observer?.onAssistantMessageDelivered?.();
+    }
     if (event.type === "error") {
       throw new AgentRunError(event.error);
     }

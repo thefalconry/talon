@@ -129,6 +129,7 @@ async function initClaudeBackend(
 
   const chat: ChatBackend = {
     runChatTurn: (params) => host.runTurn(params),
+    supportsSteering: true,
     interruptChatTurn: (chatId) => host.interrupt(chatId),
   };
 

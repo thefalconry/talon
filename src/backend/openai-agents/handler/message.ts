@@ -25,6 +25,7 @@ import {
   recordTokens,
   finalizeResponseText,
   formatUserPrompt,
+  formatSteeringMessages,
   prepareSystemPrompt,
   routeDelivery,
   buildFirstTurnReminder,
@@ -189,6 +190,8 @@ export async function driveAgentRun(inputs: {
   abortController: AbortController;
   state: StreamState;
   onToolUse: QueryParams["onToolUse"];
+  isGroup?: boolean;
+  takeSteeringMessages?: QueryParams["takeSteeringMessages"];
 }): Promise<void> {
   const { chatId, mcpBundle, abortController, state } = inputs;
   await logRegisteredTools(chatId, mcpBundle);
@@ -210,7 +213,33 @@ export async function driveAgentRun(inputs: {
   // End the run as soon as a terminator's tool output is in: no wrap-up
   // model call, and the SDK finishes normally so the whole turn is saved
   // to the session. Aborting here instead loses the turn (#1435).
-  stopAtTurnTerminator(agent);
+  // When a non-terminating tool batch completes, stage any waiting same-scope
+  // steering messages on `stream.state` via `addInput()` before the next model
+  // call (`prepareTurn` admits them and commits them to the session).
+  type AddableRunState = { addInput(input: string): void };
+  let runState: AddableRunState | undefined;
+  let resolveRunState!: (s: AddableRunState) => void;
+  const runStateReady = new Promise<AddableRunState>((r) => {
+    resolveRunState = r;
+  });
+  const onToolContinue = inputs.takeSteeringMessages
+    ? async () => {
+        if (abortController.signal.aborted || state.turnTerminated) return;
+        const msgs = inputs.takeSteeringMessages!();
+        if (!msgs?.length) return;
+        const target = runState ?? (await runStateReady);
+        const formatted = formatSteeringMessages({
+          messages: msgs,
+          isGroup: inputs.isGroup,
+        });
+        log(
+          "agent",
+          `[${chatId}] OpenAI Agents: injecting ${msgs.length} steered message(s) at tool boundary`,
+        );
+        target.addInput(formatted);
+      }
+    : undefined;
+  stopAtTurnTerminator(agent, onToolContinue);
 
   // Per-chat MemorySession so the SDK preserves the full multi-turn
   // record (model outputs, tool calls + results, reasoning items).
@@ -221,6 +250,8 @@ export async function driveAgentRun(inputs: {
     signal: abortController.signal,
     session: getOrCreateSession(chatId),
   });
+  runState = stream.state;
+  resolveRunState(stream.state);
 
   // The Agents SDK aggregates usage on the run context as each model
   // call completes — sample it (throttled) so the live-turn overlay
@@ -273,11 +304,8 @@ export async function handleMessage(
   _retried = false,
   _flowRetries = 0,
 ): Promise<QueryResult> {
-  const state = getState();
-  const config = state.config;
-  if (!config) {
-    throw new Error("OpenAI Agents backend not initialized");
-  }
+  const config = getState().config;
+  if (!config) throw new Error("OpenAI Agents backend not initialized");
 
   const { chatId, text, senderName, isGroup, onTextBlock } = params;
   const t0 = Date.now();
@@ -286,10 +314,9 @@ export async function handleMessage(
   const isRetry = _retried || _flowRetries > 0;
 
   // Resolve the active model — chat-settings → config → default.
-  const chatSettings = getChatSettings(chatId);
   const activeModel =
     params.model ??
-    chatSettings.model ??
+    getChatSettings(chatId).model ??
     config.model ??
     OPENAI_AGENTS_DEFAULT_MODEL;
   log("agent", `[${chatId}] OpenAI Agents model resolved: ${activeModel}`);
@@ -345,6 +372,8 @@ export async function handleMessage(
       abortController,
       state: streamState,
       onToolUse: params.onToolUse,
+      isGroup,
+      takeSteeringMessages: params.takeSteeringMessages,
     });
     turnMs = Date.now() - turnStart;
   } catch (err) {
