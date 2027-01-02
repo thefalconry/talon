@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.43.4](https://github.com/thefalconry/talon/compare/v5.43.3...v5.43.4) (2027-01-02)
+
+
+### Miscellaneous Chores
+
+* **deps-dev:** Bump the dev-dependencies group across 1 directory with 4 updates ([#1535](https://github.com/thefalconry/talon/issues/1535)) ([3ef712a](https://github.com/thefalconry/talon/commit/3ef712a0e007a66674972dfe3a5e6abe2dac9144))
+* **deps:** Bump the production-dependencies group across 1 directory with 8 updates ([#1537](https://github.com/thefalconry/talon/issues/1537)) ([1fa6844](https://github.com/thefalconry/talon/commit/1fa6844c151d13a40eba383763e31e2c01ecc812))
+
 ## [5.43.3](https://github.com/thefalconry/talon/compare/v5.43.2...v5.43.3) (2027-01-02)
 
 
