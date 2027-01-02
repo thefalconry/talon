@@ -70,6 +70,14 @@ export interface ChatRunParams {
    */
   scopeNotice?: string;
   /**
+   * Mid-turn steering pull callback supplied by the Weaver when
+   * `turns.steering` is on and `ChatBackend.supportsSteering` is true.
+   * Backends invoke it ONLY at a non-terminating tool boundary (never after
+   * a turn terminator succeeded, never after an interrupt/abort) to claim
+   * waiting same-scope messages from the chat's FIFO.
+   */
+  takeSteeringMessages?: () => readonly TurnInputMessage[] | undefined;
+  /**
    * Memory retrieved for this turn by `core/memory/turn-retrieval.ts`,
    * already ranked, trust-filtered and budgeted. The Weaver resolves it
    * before the call; a backend's only job is to hand it to
@@ -96,6 +104,12 @@ export interface ChatRunParams {
  */
 export interface ChatBackend {
   runChatTurn(params: ChatRunParams): AsyncIterable<AgentEvent>;
+  /**
+   * Whether `runChatTurn` can accept waiting same-scope user messages at a
+   * tool boundary via `params.takeSteeringMessages`. Absent / false means
+   * the backend keeps the waiting queue even when `turns.steering` is on.
+   */
+  readonly supportsSteering?: boolean;
   /**
    * Best-effort interrupt of the chat's in-flight turn, if one is running.
    * Optional: backends that can't gracefully stop a running turn simply omit

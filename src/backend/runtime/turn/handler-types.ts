@@ -41,6 +41,8 @@ export type QueryParams = {
   messages?: readonly TurnInputMessage[];
   /** Guest scope notice for a coalesced batch, carried verbatim from `ChatRunParams`. */
   scopeNotice?: string;
+  /** Mid-turn steering pull callback carried verbatim from `ChatRunParams`. */
+  takeSteeringMessages?: () => readonly TurnInputMessage[] | undefined;
   /**
    * Per-turn retrieved memory, carried verbatim from `ChatRunParams`.
    * The handler passes it to `formatUserPrompt` and does nothing else
@@ -90,9 +92,20 @@ export type QueryParams = {
  * from the original user turn so `formatUserPrompt` formats the reminder text.
  */
 export function repromptParams<
-  T extends { text: string; messages?: unknown; scopeNotice?: unknown },
+  T extends {
+    text: string;
+    messages?: unknown;
+    scopeNotice?: unknown;
+    takeSteeringMessages?: unknown;
+  },
 >(params: T, text: string): T {
-  return { ...params, text, messages: undefined, scopeNotice: undefined };
+  return {
+    ...params,
+    text,
+    messages: undefined,
+    scopeNotice: undefined,
+    takeSteeringMessages: undefined,
+  };
 }
 
 /** Result of a backend AI query. */

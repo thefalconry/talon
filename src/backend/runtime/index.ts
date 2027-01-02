@@ -44,7 +44,10 @@ export { captureDeliveredText } from "./turn/delivered-text.js";
 
 export { registerTurnInterrupt } from "./turn/turn-interrupt.js";
 
-export { formatUserPrompt } from "./prompt/prompt-format.js";
+export {
+  formatUserPrompt,
+  formatSteeringMessages,
+} from "./prompt/prompt-format.js";
 
 export {
   buildDeliveryContract,

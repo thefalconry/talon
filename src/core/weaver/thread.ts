@@ -182,6 +182,26 @@ export class Thread {
     this.queuedCount = Math.max(0, this.queuedCount - count);
   }
 
+  /**
+   * Put already-counted turn entries back at the front of the FIFO (in their
+   * original chronological order) — used when steered messages could not be
+   * delivered before the host turn failed or restarted. Does not increment
+   * `queuedCount` because the entries never left in-flight accounting.
+   */
+  requeueFront(
+    entries: readonly QueuedTurnEntry[],
+    runner: (head: QueuedTurnEntry) => Promise<void>,
+  ): void {
+    if (entries.length === 0) return;
+    const slots: QueueSlot[] = entries.map((entry) => ({
+      kind: "turn",
+      entry,
+      run: runner,
+    }));
+    this.queue.unshift(...slots);
+    this.kickDrain();
+  }
+
   private kickDrain(): void {
     if (this.draining) return;
     this.draining = true;

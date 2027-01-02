@@ -26,6 +26,7 @@ import { bus } from "./core/bus/index.js";
 import {
   resolveBatchWaiting,
   resolveIdleCompactSettings,
+  resolveSteering,
   type WeaverDeps,
 } from "./core/weaver/index.js";
 import { appendToJournal } from "./storage/journal.js";
@@ -423,11 +424,15 @@ async function reconcileChatModel(
 function weaverPolicyDeps(
   config: TalonConfig,
   frontends: Frontend[],
-): Pick<WeaverDeps, "idleCompact" | "idleCompactChat" | "batchWaiting"> {
+): Pick<
+  WeaverDeps,
+  "idleCompact" | "idleCompactChat" | "batchWaiting" | "steering"
+> {
   return {
     idleCompact: resolveIdleCompactSettings(config),
     idleCompactChat: idleCompactChatDeps(frontends),
     batchWaiting: resolveBatchWaiting(config),
+    steering: resolveSteering(config),
   };
 }
 

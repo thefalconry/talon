@@ -289,7 +289,7 @@ export function buildPluginMcpServers(
  *   terminated the loop silently and the user saw nothing (canonical
  *   incident: 2026-05-13 13:11Z 4096-char overflow).
  */
-function buildTurnTerminatorHooks(): {
+function buildTurnTerminatorHooks(steering?: () => string | undefined): {
   postToolUseFailureHook: HookCallback;
   postToolBatchHook: HookCallback;
 } {
@@ -331,31 +331,50 @@ function buildTurnTerminatorHooks(): {
     const terminator = batch.tool_calls.find((tc) =>
       isTurnTerminator(tc.tool_name, tc.tool_input),
     );
-    if (!terminator) {
-      return { continue: true };
+    if (terminator) {
+      // If the terminator failed, the failure hook flagged its tool_use_id.
+      // Preserve the loop so the model can react to the error.
+      if (failedTerminatorIds.has(terminator.tool_use_id)) {
+        failedTerminatorIds.delete(terminator.tool_use_id);
+        log(
+          "agent",
+          `PostToolBatch: ${terminator.tool_name} failed — keeping SDK loop ` +
+            `alive so the model can read the error and retry`,
+        );
+      } else {
+        // Turn is ending on a successful final delivery call — NEVER pull
+        // waiting steering messages here; they stay in the FIFO for their
+        // own turn.
+        log(
+          "agent",
+          `PostToolBatch: terminating SDK loop on ${terminator.tool_name} ` +
+            `(batch size: ${batch.tool_calls.length})`,
+        );
+        return {
+          continue: false,
+          stopReason: "turn terminated by end_turn / send",
+        };
+      }
     }
 
-    // If the terminator failed, the failure hook flagged its tool_use_id.
-    // Preserve the loop so the model can react to the error.
-    if (failedTerminatorIds.has(terminator.tool_use_id)) {
-      failedTerminatorIds.delete(terminator.tool_use_id);
-      log(
-        "agent",
-        `PostToolBatch: ${terminator.tool_name} failed — keeping SDK loop ` +
-          `alive so the model can read the error and retry`,
-      );
-      return { continue: true };
+    // Main-thread tool boundary (ignore SDK subagent sidechains with agent_id).
+    if (!batch.agent_id && steering) {
+      const injected = steering();
+      if (injected) {
+        log(
+          "agent",
+          `PostToolBatch: injecting steered message(s) into running turn`,
+        );
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PostToolBatch",
+            additionalContext: injected,
+          },
+        };
+      }
     }
-
-    log(
-      "agent",
-      `PostToolBatch: terminating SDK loop on ${terminator.tool_name} ` +
-        `(batch size: ${batch.tool_calls.length})`,
-    );
-    return {
-      continue: false,
-      stopReason: "turn terminated by end_turn / send",
-    };
+    return { continue: true };
   };
 
   return { postToolUseFailureHook, postToolBatchHook };
@@ -441,6 +460,7 @@ export function buildSdkOptions(
   modelOverride?: string,
   preparedPrompt?: PreparedSystemPrompt,
   account: ClaudeRunAccount = DEFAULT_CLAUDE_ACCOUNT,
+  steering?: () => string | undefined,
 ): BuildSdkOptionsResult {
   const config = getConfig();
   // The account's login: CLAUDE_CONFIG_DIR for an extra account, nothing
@@ -461,7 +481,7 @@ export function buildSdkOptions(
   // buildTurnTerminatorHooks docstring). Each chat gets its own failure set
   // so concurrent sessions never leak flags into each other.
   const { postToolUseFailureHook, postToolBatchHook } =
-    buildTurnTerminatorHooks();
+    buildTurnTerminatorHooks(steering);
 
   // Guest turns (non-operator sender) get no SDK built-ins at all — Bash/Read/
   // Write/Skill live outside the hub, so the hub's guest scope can't hide

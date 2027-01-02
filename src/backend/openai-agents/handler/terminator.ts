@@ -44,8 +44,16 @@ function parseArgs(raw: unknown): Record<string, unknown> {
  * Make `agent` end its run right after a turn-terminating tool returns.
  * Mutates the agent: installs an `agent_tool_start` listener and sets
  * `toolUseBehavior`. Call once per agent, before `run()`.
+ *
+ * When a non-terminating tool batch finishes (so the run will make another
+ * model call), optional `onContinue` runs right before returning
+ * `{ isFinalOutput: false }` — the exact tool-boundary hook mid-turn
+ * steering uses to stage waiting messages via `RunState.addInput()`.
  */
-export function stopAtTurnTerminator(agent: Agent): void {
+export function stopAtTurnTerminator(
+  agent: Agent,
+  onContinue?: () => void | Promise<void>,
+): void {
   const argsByCallId = new Map<string, Record<string, unknown>>();
 
   agent.on("agent_tool_start", (_ctx, _tool, details) => {
@@ -55,7 +63,7 @@ export function stopAtTurnTerminator(agent: Agent): void {
     }
   });
 
-  agent.toolUseBehavior = (_ctx, toolResults) => {
+  agent.toolUseBehavior = async (_ctx, toolResults) => {
     const terminated = toolResults.some((result) => {
       if (result.type !== "function_output") return false;
       const raw = result.runItem.rawItem as ToolCallLike | undefined;
@@ -69,8 +77,10 @@ export function stopAtTurnTerminator(agent: Agent): void {
       const raw = result.runItem.rawItem as ToolCallLike | undefined;
       if (typeof raw?.callId === "string") argsByCallId.delete(raw.callId);
     }
-    return terminated
-      ? { isFinalOutput: true, isInterrupted: undefined, finalOutput: "" }
-      : { isFinalOutput: false, isInterrupted: undefined };
+    if (terminated) {
+      return { isFinalOutput: true, isInterrupted: undefined, finalOutput: "" };
+    }
+    await onContinue?.();
+    return { isFinalOutput: false, isInterrupted: undefined };
   };
 }

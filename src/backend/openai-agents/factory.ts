@@ -55,6 +55,7 @@ const openAIAgentsFactory: BackendFactory = {
     const chat: ChatBackend = {
       runChatTurn: (params) =>
         handlerToEvents((p) => openAIAgentsHandleMessage(p), params),
+      supportsSteering: true,
       interruptChatTurn: (chatId) => interruptChatTurn(chatId),
     };
 

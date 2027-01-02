@@ -69,6 +69,7 @@ import {
 } from "./stream.js";
 import {
   formatUserPrompt,
+  formatSteeringMessages,
   captureDeliveredText,
   summarizeUsage,
   buildFlowViolationReminder,
@@ -760,6 +761,27 @@ async function* runTurnStream(inputs: {
   return { kind: "ok" };
 }
 
+/**
+ * Build the `PostToolBatch` steering callback when this turn has a steering
+ * source. Returns `undefined` when aborted or interrupted so a stopping turn
+ * never claims new waiting messages.
+ */
+function buildSteeringPull(
+  params: ChatRunParams,
+  abortController: AbortController,
+  isInterrupted: () => boolean,
+): (() => string | undefined) | undefined {
+  const take = params.takeSteeringMessages;
+  if (!take) return undefined;
+  return () => {
+    if (isInterrupted() || abortController.signal.aborted) return undefined;
+    const msgs = take();
+    return msgs?.length
+      ? formatSteeringMessages({ messages: msgs, isGroup: params.isGroup })
+      : undefined;
+  };
+}
+
 // ── Main chat-turn generator ────────────────────────────────────────────────
 
 /**
@@ -801,12 +823,17 @@ export async function* runChatTurn(
   const preparedPrompt = prepareChatSystemPrompt(chatId, frontend);
 
   const abortController = new AbortController();
+  const active: ActiveTurn = {
+    qi: undefined as unknown as Query,
+    interrupted: false,
+  };
   const { options, activeModel, guest } = buildSdkOptions(
     chatId,
     abortController,
     params.model.id,
     preparedPrompt,
     _internal.account,
+    buildSteeringPull(params, abortController, () => active.interrupted),
   );
   const prompt = buildTurnPrompt(params, frontend, session.turns, _internal);
   log("agent", `[${chatId}] <- (${text.length} chars)`);
@@ -815,10 +842,13 @@ export async function* runChatTurn(
     isGroup: params.isGroup,
   });
 
-  yield { type: "run_started" };
+  // Flow-violation reminders continue the same session (the model already saw
+  // any steered messages); only the initial attempt and error retries emit
+  // `run_started`, which Weaver uses to re-queue un-delivered steered input.
+  if (!_internal.flowRetries) yield { type: "run_started" };
 
   const qi = query({ prompt, options });
-  const active: ActiveTurn = { qi, interrupted: false };
+  active.qi = qi;
   activeQueries.set(chatId, active);
 
   // Cold-start delivery-tool race: on the FIRST turn of a freshly-opened
@@ -899,6 +929,22 @@ export async function* runChatTurn(
   reportCacheVerdict(chatId, state, session.turns);
 
   const usage = turnUsageSnapshot(state);
+  logCompletedClaudeTurn(chatId, state, usage, durationMs, activeModel);
+  yield* buildResultEvents({
+    text: state.allResponseText.trim(),
+    durationMs,
+    usage,
+    modelId: activeModel,
+  });
+}
+
+function logCompletedClaudeTurn(
+  chatId: string,
+  state: StreamState,
+  usage: ReturnType<typeof turnUsageSnapshot>,
+  durationMs: number,
+  activeModel: string,
+): void {
   log(
     "agent",
     `[${chatId}] -> (${summarizeUsage(usage, {
@@ -914,11 +960,5 @@ export async function* runChatTurn(
     ...usage,
     toolCalls: state.toolCalls,
     model: activeModel,
-  });
-  yield* buildResultEvents({
-    text: state.allResponseText.trim(),
-    durationMs,
-    usage,
-    modelId: activeModel,
   });
 }

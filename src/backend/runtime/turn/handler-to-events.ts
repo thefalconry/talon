@@ -44,6 +44,7 @@ function turnFields(params: ChatRunParams) {
     messageId: params.messageId,
     messages: params.messages,
     scopeNotice: params.scopeNotice,
+    takeSteeringMessages: params.takeSteeringMessages,
     retrievedMemory: params.retrievedMemory,
   };
 }
