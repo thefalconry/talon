@@ -117,6 +117,7 @@ describe("the timer", () => {
     const build = vi.fn(async () => manifest("20260101T000000Z-aaaaaa"));
     _backupDeps.build = build as unknown as typeof _backupDeps.build;
     _backupDeps.discover = vi.fn(async () => []);
+    _backupDeps.sessionIds = () => ["sess-1"];
 
     await initBackup({
       settings: resolveBackupSettings({
@@ -131,6 +132,11 @@ describe("the timer", () => {
 
     await vi.advanceTimersByTimeAsync(BOOT_DELAY_MS);
     await until(() => build.mock.calls.length === 1);
+    expect(build).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resumable: expect.objectContaining({ ids: ["sess-1"] }),
+      }),
+    );
     expect(build).toHaveBeenCalledTimes(1);
     // The run re-arms the timer when it finishes, not when it starts.
     const armedAfterFirst = schedulerStatus().nextRunAt ?? 0;

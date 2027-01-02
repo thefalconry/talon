@@ -118,6 +118,50 @@ async function claudeRoots(
     }));
 }
 
+/** Which sessions a chat can still resume, and where their store lives. */
+export type ResumableSessions = {
+  userHome: string;
+  env: SourceContext["env"];
+  /** Session ids the database still points a chat at. */
+  ids: readonly string[];
+};
+
+/**
+ * Only the Claude transcripts in `ids`, each with its side directory
+ * (sub-agent and tool-result files), instead of whole project directories.
+ *
+ * Every transcript is a root of its own. A restore brings a root to exactly
+ * the snapshot's state, so naming the project directory here would make it
+ * delete each transcript this partial capture left out.
+ *
+ * An id with no transcript on disk is normal (Claude Code cleans up old
+ * ones, and other backends' ids are in the same table) and adds nothing.
+ */
+export async function discoverResumableRoots(
+  home: string,
+  sessions: ResumableSessions,
+): Promise<ExternalRoot[]> {
+  const projects = await claudeRoots(sessions.userHome, {
+    home,
+    userHome: sessions.userHome,
+    env: sessions.env,
+    config: {},
+  });
+  const wanted = new Set(sessions.ids.flatMap((id) => [`${id}.jsonl`, id]));
+  const roots: ExternalRoot[] = [];
+  for (const project of projects) {
+    const names = await readdir(project.source).catch(() => [] as string[]);
+    for (const name of names.filter((n) => wanted.has(n)).sort()) {
+      roots.push({
+        root: `${project.root}/${name}`,
+        source: join(project.source, name),
+        kind: "claude-session",
+      });
+    }
+  }
+  return roots;
+}
+
 /** One backend's store: directories plus (optionally) SQLite files. */
 type StoreSpec = {
   backend: string;

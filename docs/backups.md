@@ -59,12 +59,18 @@ path or `dir/**`):
 ### Which snapshots hold transcripts
 
 Snapshots taken by the running daemon (scheduled ones, and those requested
-from chat) do not hold backend session transcripts yet. Their sessions part is
-`data/traces/` only
-([#1512](https://github.com/thefalconry/talon/issues/1512)). The checkpoint
-taken on a version change leaves out the whole sessions part, to keep the boot
-short. `talon backup now` with the daemon stopped does hold transcripts, but it
-stays on this machine: nothing is uploaded to remote targets.
+from chat) hold the Claude transcripts that a chat can still resume: the ones
+the database points a chat at, with their sub-agent and tool-result files.
+Older transcripts are left out, because the whole store can run to gigabytes.
+Restoring such a snapshot leaves any other transcript on the machine alone.
+Transcripts of other backends (Codex, OpenCode, Kilo, Antigravity, Kimi) are
+not in these snapshots yet
+([#1512](https://github.com/thefalconry/talon/issues/1512)).
+
+The checkpoint taken on a version change leaves out the whole sessions part, to
+keep the boot short. `talon backup now` with the daemon stopped holds every
+transcript of every enabled backend, but it stays on this machine: nothing is
+uploaded to remote targets.
 
 Without them, a chat resumes only if its transcript is already on the machine
 you restore to. `talon backup restore` prints a warning when a snapshot has

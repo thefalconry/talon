@@ -18,7 +18,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import writeFileAtomic from "write-file-atomic";
 import { isInside } from "../plan.js";
 import type { ExternalRoot, SnapshotOrigin } from "../types.js";
@@ -71,6 +71,18 @@ export function relocateRoot(
     return join(
       claudeProjectsDir(target.userHome, target.env),
       relocateClaudeSlug(basename(root.source), origin.home, target.home),
+    );
+  }
+  if (root.kind === "claude-session") {
+    // One transcript (or its side directory) inside a project directory.
+    return join(
+      claudeProjectsDir(target.userHome, target.env),
+      relocateClaudeSlug(
+        basename(dirname(root.source)),
+        origin.home,
+        target.home,
+      ),
+      basename(root.source),
     );
   }
   const moved = reprefix(root.source, origin.home, target.home);
